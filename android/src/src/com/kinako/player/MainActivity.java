@@ -613,8 +613,106 @@ public class MainActivity extends Activity {
                 .setView(scroll)
                 .setPositiveButton("書き出して共有",
                         (dialog, which) -> shareDiagnostics(tracks, result))
+                .setNeutralButton("重複を整理",
+                        (dialog, which) -> showDedupDialog(tracks))
                 .setNegativeButton("閉じる", null)
                 .show();
+    }
+
+    // ---- 重複整理（候補を一覧で確認してから、システム確認で削除） ----
+
+    private static final int REQUEST_DELETE_DUPLICATES = 42;
+    private int pendingDeleteCount;
+
+    private void showDedupDialog(List<Diagnostics.TrackInfo> tracks) {
+        Toast.makeText(this, "重複を調べています…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            List<Dedup.Candidate> candidates = Dedup.findCandidates(tracks);
+            runOnUiThread(() -> showDedupList(candidates));
+        }).start();
+    }
+
+    private void showDedupList(List<Dedup.Candidate> candidates) {
+        if (candidates.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("重複を整理")
+                    .setMessage("消してよい重複は見つかりませんでした。")
+                    .setPositiveButton("閉じる", null)
+                    .show();
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("消す候補は ").append(candidates.size()).append("曲（")
+                .append(Dedup.formatMb(Dedup.totalBytes(candidates)))
+                .append("）です。\n");
+        sb.append("同じ曲のもう一方は残ります。別アルバムに入っている曲や、"
+                + "通知音・着信音は消しません。\n");
+        sb.append("\n削除は取り消せません。一覧を確認してから進んでください。\n");
+        for (Dedup.Candidate c : candidates) {
+            sb.append("\n・").append(c.delete.title.trim())
+                    .append("（").append(c.reason).append("）");
+            sb.append("\n　消す: ").append(c.delete.relativePath)
+                    .append(c.delete.fileName);
+            sb.append("\n　残す: ").append(c.keep.relativePath)
+                    .append(c.keep.fileName);
+        }
+        TextView text = makeText(sb.toString(), 14, COLOR_CREAM, false, false);
+        text.setTextIsSelectable(true);
+        text.setPadding(dp(20), dp(16), dp(20), dp(16));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(text);
+
+        new AlertDialog.Builder(this)
+                .setTitle("重複を整理")
+                .setView(scroll)
+                .setPositiveButton(candidates.size() + "曲を削除する",
+                        (dialog, which) -> requestDeleteDuplicates(candidates))
+                .setNegativeButton("やめる", null)
+                .show();
+    }
+
+    private void requestDeleteDuplicates(List<Dedup.Candidate> candidates) {
+        if (Build.VERSION.SDK_INT < 30) {
+            new AlertDialog.Builder(this)
+                    .setTitle("重複を整理")
+                    .setMessage("このAndroidのバージョンでは、アプリからの"
+                            + "まとめて削除に対応していません。")
+                    .setPositiveButton("閉じる", null)
+                    .show();
+            return;
+        }
+        List<Uri> uris = new ArrayList<>();
+        for (Dedup.Candidate c : candidates) {
+            uris.add(ContentUris.withAppendedId(
+                    MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.delete.id));
+        }
+        pendingDeleteCount = uris.size();
+        try {
+            android.app.PendingIntent pending = MediaStore.createDeleteRequest(
+                    getContentResolver(), uris);
+            startIntentSenderForResult(pending.getIntentSender(),
+                    REQUEST_DELETE_DUPLICATES, null, 0, 0, 0);
+        } catch (Exception e) {
+            pendingDeleteCount = 0;
+            Toast.makeText(this, "削除の確認画面を開けませんでした",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode,
+                                    Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_DELETE_DUPLICATES) return;
+        int count = pendingDeleteCount;
+        pendingDeleteCount = 0;
+        if (resultCode == RESULT_OK) {
+            Toast.makeText(this, count + "曲を削除しました",
+                    Toast.LENGTH_LONG).show();
+            loadSongs();
+        } else {
+            Toast.makeText(this, "削除をやめました", Toast.LENGTH_LONG).show();
+        }
     }
 
     /** 診断結果と全曲メタデータを JSON ファイルにして共有シートを開く。 */
