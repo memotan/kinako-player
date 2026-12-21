@@ -1,7 +1,7 @@
 {
-  "versionCode": 7,
-  "versionName": "0.3.4",
-  "apk_b64": "android/kinako-player-v0.3.4.apk.b64",
-  "sha256": "7b8e152fb16d54583dcce79e617320b9c4e15454ee472eb3d613bc2c2e9b35ab",
-  "notes": "自動更新を追加しました"
+  "versionCode": 8,
+  "versionName": "0.3.5",
+  "apk_b64": "android/kinako-player-v0.3.5.apk.b64",
+  "sha256": "550b76d1ed5c0f302fd4c952d262d58e9d46c8b06543315a80cdfbaf1ded7298",
+  "notes": "再生画面を開くとキーボードが閉じるようにしました。再生画面のアーティスト／アルバムをタップするとそのアルバムへ飛べます。アルバムごとプレイリストに追加できるようになりました"
 }
