@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' file:; connect-src 'none'">
+<title>きなこプレイヤーPC</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="stars"></div>
+<header id="header">
+  <div id="appTitle"><span class="sparkle">✦</span> きなこプレイヤーPC <span id="version">v0.1.2</span></div>
+  <div id="folderLabel"></div>
+  <button id="pickFolderBtn" class="pillBtn">フォルダを選ぶ</button>
+  <button id="rescanBtn" class="pillBtn">再スキャン</button>
+</header>
+
+<div id="toolbar">
+  <nav id="tabs">
+    <button data-tab="songs" class="tab active">曲</button>
+    <button data-tab="artists" class="tab">アーティスト</button>
+    <button data-tab="albums" class="tab">アルバム</button>
+    <button data-tab="playlists" class="tab">プレイリスト</button>
+  </nav>
+  <input id="search" type="text" placeholder="検索">
+  <select id="sort">
+    <option value="album">アルバム順</option>
+    <option value="title">曲名順</option>
+    <option value="artist">アーティスト順</option>
+    <option value="rating">レート順</option>
+  </select>
+</div>
+
+<div id="detailBar" class="hidden">
+  <button id="backBtn" class="pillBtn">‹ 戻る</button>
+  <div id="detailTitle"></div>
+  <div id="detailActions"></div>
+</div>
+
+<div id="statusBar" class="hidden"></div>
+
+<main id="listScroll">
+  <div id="listSpacer"></div>
+  <div id="emptyMsg" class="hidden"></div>
+</main>
+
+<footer id="nowPlaying">
+  <div id="npInfo">
+    <div id="npTitle">曲を選んでね</div>
+    <div id="npArtist"></div>
+    <div id="npStars"></div>
+  </div>
+  <div id="npCenter">
+    <div id="npControls">
+      <button id="shuffleBtn" class="iconBtn" title="シャッフル"></button>
+      <button id="prevBtn" class="iconBtn" title="前の曲"></button>
+      <button id="playBtn" class="iconBtn big" title="再生 / 一時停止"></button>
+      <button id="nextBtn" class="iconBtn" title="次の曲"></button>
+      <button id="repeatBtn" class="iconBtn" title="リピート"></button>
+    </div>
+    <div id="seekRow">
+      <span id="timeNow">0:00</span>
+      <input id="seek" type="range" min="0" max="1000" value="0">
+      <span id="timeTotal">0:00</span>
+    </div>
+  </div>
+  <div id="npVolume">
+    <span>音量</span>
+    <input id="volume" type="range" min="0" max="100" value="80">
+  </div>
+</footer>
+
+<div id="contextMenu" class="hidden"></div>
+<div id="modal" class="hidden">
+  <div id="modalBox">
+    <div id="modalTitle"></div>
+    <input id="modalInput" type="text" class="hidden">
+    <div id="modalButtons">
+      <button id="modalCancel" class="pillBtn">キャンセル</button>
+      <button id="modalOk" class="pillBtn primary">OK</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="hidden"></div>
+
+<audio id="audio"></audio>
+<script src="app.js"></script>
+</body>
+</html>

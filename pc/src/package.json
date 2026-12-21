@@ -1,0 +1,45 @@
+{
+  "author": "kinako",
+  "build": {
+    "appId": "com.kinako.playerpc",
+    "asar": true,
+    "files": [
+      "main.js",
+      "app/**",
+      "package.json"
+    ],
+    "productName": "きなこプレイヤーPC",
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "arch": [
+            "x64"
+          ],
+          "target": "dir"
+        }
+      ]
+    },
+    "asarUnpack": [
+      "node_modules/**"
+    ]
+  },
+  "dependencies": {
+    "music-metadata": "^10.5.0"
+  },
+  "description": "ローカル音楽プレイヤー（Windows版）",
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "license": "UNLICENSED",
+  "main": "main.js",
+  "name": "kinako-player-pc",
+  "productName": "きなこプレイヤーPC",
+  "scripts": {
+    "build": "./build.sh",
+    "start": "electron .",
+    "test": "xvfb-run -a node test/run-tests.js"
+  },
+  "version": "0.1.2"
+}
