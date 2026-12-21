@@ -1,0 +1,31 @@
+{
+  "version": "0.1.2",
+  "notes": "自動更新に対応した最初の版",
+  "files": [
+    {
+      "path": "app/main-app.js",
+      "sha256": "d1518857ff4b886a5ffb389f1ab07e50b22a40ce053b582531b24b319dc926e4",
+      "b64": "pc/payload/0.1.2/app/main-app.js.b64"
+    },
+    {
+      "path": "app/preload.js",
+      "sha256": "6f2efc76adb44613ad47a98da08f3d212f6875bea8e847ee060eb89ddcf7089a",
+      "b64": "pc/payload/0.1.2/app/preload.js.b64"
+    },
+    {
+      "path": "app/renderer/app.js",
+      "sha256": "494368d284d833291d5810cf87d73b83a2013cd3e78c432271cd751719e33f37",
+      "b64": "pc/payload/0.1.2/app/renderer/app.js.b64"
+    },
+    {
+      "path": "app/renderer/index.html",
+      "sha256": "1f4550e7f0fd583b231fec656a950662dd624a201a4c6ca6673c7c071889a3d2",
+      "b64": "pc/payload/0.1.2/app/renderer/index.html.b64"
+    },
+    {
+      "path": "app/renderer/style.css",
+      "sha256": "6a73cd0a34dcf8ca3074b9692fd16591e99a6587bba82cf85b48f1c29b850ebd",
+      "b64": "pc/payload/0.1.2/app/renderer/style.css.b64"
+    }
+  ]
+}
