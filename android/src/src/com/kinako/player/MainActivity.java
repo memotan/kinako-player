@@ -18,6 +18,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Paint;
+import android.view.inputmethod.InputMethodManager;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -143,6 +144,7 @@ public class MainActivity extends Activity {
     private String filterText = "";
 
     private FrameLayout rootView;
+    private EditText searchBox;
     private LinearLayout listScreen;
     private LinearLayout nowPlayingScreen;
     private TextView subtitleText;
@@ -484,12 +486,16 @@ public class MainActivity extends Activity {
             .thenComparing(s -> s.title.toLowerCase(Locale.ROOT));
 
     private List<Group> buildGroups() {
+        return buildGroupsForMode(browseMode);
+    }
+
+    private List<Group> buildGroupsForMode(int mode) {
         Map<String, Group> byKey = new HashMap<>();
         List<Group> groups = new ArrayList<>();
         for (Song song : allSongs) {
             String key;
             Group group;
-            if (browseMode == MODE_ARTISTS) {
+            if (mode == MODE_ARTISTS) {
                 key = "artist:" + song.artist.toLowerCase(Locale.ROOT);
                 group = byKey.get(key);
                 if (group == null) {
@@ -499,9 +505,7 @@ public class MainActivity extends Activity {
                 }
             } else {
                 boolean unknownAlbum = song.album.equals("不明なアルバム");
-                key = unknownAlbum ? "album:unknown"
-                        : "album:" + song.albumId + ":"
-                        + song.album.toLowerCase(Locale.ROOT);
+                key = AlbumActions.albumKey(song.album, song.albumId);
                 group = byKey.get(key);
                 if (group == null) {
                     group = new Group(song.album,
@@ -513,7 +517,7 @@ public class MainActivity extends Activity {
             group.songs.add(song);
         }
         for (Group group : groups) {
-            if (browseMode == MODE_ARTISTS) {
+            if (mode == MODE_ARTISTS) {
                 Collections.sort(group.songs, Comparator
                         .comparing((Song s) -> s.album.toLowerCase(Locale.ROOT))
                         .thenComparing(TRACK_ORDER));
@@ -673,7 +677,7 @@ public class MainActivity extends Activity {
                 groupBackButton.setText(browseMode == MODE_ARTISTS
                         ? "‹ アーティスト" : "‹ アルバム");
                 groupHeaderTitle.setText(openGroup.name);
-                groupMenuButton.setVisibility(View.GONE);
+                groupMenuButton.setVisibility(View.VISIBLE);
             }
         }
         if (sortButton != null) {
@@ -988,6 +992,110 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** アルバム／アーティストのフォルダ用メニュー（長押し・詳細ヘッダー）。 */
+    private void showGroupMenu(final Group group) {
+        if (group == null) return;
+        new AlertDialog.Builder(this)
+                .setTitle(group.name)
+                .setItems(new String[]{"プレイリストに追加"},
+                        (dialog, which) -> showAddGroupToPlaylistDialog(group))
+                .show();
+    }
+
+    private void showAddGroupToPlaylistDialog(final Group group) {
+        if (group == null || group.songs.isEmpty()) return;
+        List<String> items = new ArrayList<>();
+        for (Playlist playlist : playlists) {
+            items.add(playlist.name == null ? "プレイリスト" : playlist.name);
+        }
+        items.add("＋ 新しいプレイリスト");
+        new AlertDialog.Builder(this)
+                .setTitle("プレイリストに追加")
+                .setItems(items.toArray(new String[0]), (dialog, which) -> {
+                    if (which >= 0 && which < playlists.size()) {
+                        addSongsToPlaylist(playlists.get(which), group.songs);
+                    } else {
+                        showCreatePlaylistDialogForSongs(
+                                new ArrayList<>(group.songs));
+                    }
+                })
+                .show();
+    }
+
+    /** 新しいプレイリストを作って、曲のまとまりをそのまま入れる。 */
+    private void showCreatePlaylistDialogForSongs(final List<Song> songsToAdd) {
+        final EditText input = makeDialogInput("プレイリストの名前", null);
+        new AlertDialog.Builder(this)
+                .setTitle("新しいプレイリスト")
+                .setView(input)
+                .setPositiveButton("作る", (dialog, which) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) {
+                        toast("名前を入れてください");
+                        return;
+                    }
+                    Playlist playlist = new Playlist();
+                    long newId = System.currentTimeMillis();
+                    for (Playlist existing : playlists) {
+                        if (existing.id >= newId) newId = existing.id + 1;
+                    }
+                    playlist.id = newId;
+                    playlist.name = name;
+                    playlists.add(playlist);
+                    saveLibrary();
+                    addSongsToPlaylist(playlist, songsToAdd);
+                    applyFilterAndSort();
+                })
+                .setNegativeButton("キャンセル", null)
+                .show();
+    }
+
+    /**
+     * 曲のまとまり（アルバム等）を並び順のままプレイリストへ追加する。
+     * すでに入っている曲は飛ばし、追加した曲数を知らせる。
+     */
+    private void addSongsToPlaylist(Playlist playlist, List<Song> songs) {
+        if (playlist == null || songs == null || songs.isEmpty()) return;
+        java.util.Set<String> existingKeys = new java.util.HashSet<>();
+        for (PlEntry entry : playlist.entries) {
+            if (entry == null) continue;
+            if (entry.key != null) existingKeys.add(entry.key);
+            existingKeys.add("i:" + entry.id);
+        }
+        List<java.util.Set<String>> candidateKeys = new ArrayList<>();
+        for (Song song : songs) {
+            java.util.Set<String> keys = new java.util.HashSet<>();
+            keys.add(songKey(song));
+            keys.add("i:" + song.id);
+            candidateKeys.add(keys);
+        }
+        List<Integer> toAdd =
+                AlbumActions.selectNewIndices(existingKeys, candidateKeys);
+        for (int index : toAdd) {
+            Song song = songs.get(index);
+            PlEntry entry = new PlEntry();
+            entry.key = songKey(song);
+            entry.id = song.id;
+            entry.title = song.title;
+            entry.artist = song.artist;
+            entry.album = song.album;
+            playlist.entries.add(entry);
+        }
+        int skipped = songs.size() - toAdd.size();
+        if (!toAdd.isEmpty()) saveLibrary();
+        if (toAdd.isEmpty()) {
+            toast("すでに全部入っています");
+        } else if (skipped > 0) {
+            toast("「" + playlist.name + "」に" + toAdd.size()
+                    + "曲を追加しました（" + skipped
+                    + "曲はすでに入っています）");
+        } else {
+            toast("「" + playlist.name + "」に" + toAdd.size()
+                    + "曲を追加しました");
+        }
+        if (openPlaylist == playlist) applyFilterAndSort();
+    }
+
     private void showRatingDialog(final Song song) {
         if (song == null) return;
         int current = ratingOf(song);
@@ -1238,6 +1346,7 @@ public class MainActivity extends Activity {
         screen.addView(header);
 
         EditText search = new EditText(this);
+        searchBox = search;
         search.setHint("曲名・アーティスト・アルバムで探す");
         search.setHintTextColor(COLOR_MUTED);
         search.setTextColor(COLOR_CREAM);
@@ -1302,9 +1411,10 @@ public class MainActivity extends Activity {
         groupHeader.addView(groupHeaderTitle, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         groupMenuButton = makePillButton("…");
-        groupMenuButton.setContentDescription("プレイリストのメニュー");
+        groupMenuButton.setContentDescription("メニュー");
         groupMenuButton.setOnClickListener(v -> {
             if (openPlaylist != null) showPlaylistMenu(openPlaylist);
+            else if (openGroup != null) showGroupMenu(openGroup);
         });
         groupHeader.addView(groupMenuButton);
         screen.addView(groupHeader);
@@ -1369,7 +1479,13 @@ public class MainActivity extends Activity {
                 }
                 return false;
             }
-            if (showingGroups()) return false;
+            if (showingGroups()) {
+                if (position >= 0 && position < visibleGroups.size()) {
+                    showGroupMenu(visibleGroups.get(position));
+                    return true;
+                }
+                return false;
+            }
             if (position >= 0 && position < visibleSongs.size()) {
                 showTrackMenu(visibleSongs.get(position));
                 return true;
@@ -1496,19 +1612,35 @@ public class MainActivity extends Activity {
         sheet.addView(npTitle, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(40)));
 
+        // アーティスト／アルバムの行はタップでそのアルバムへ飛べる。
+        // 下線＋› で押せることを示す。npInteractive に入れることで、
+        // この行から始まるタッチではシートのドラッグが始まらない
+        // （タップとドラッグが競合しない）。
         npArtist = makeText("", 16, COLOR_MUTED, false, false);
         npArtist.setGravity(Gravity.CENTER);
         npArtist.setSingleLine(true);
         npArtist.setEllipsize(TextUtils.TruncateAt.END);
+        npArtist.setPaintFlags(npArtist.getPaintFlags()
+                | Paint.UNDERLINE_TEXT_FLAG);
+        npArtist.setClickable(true);
+        npArtist.setContentDescription("アルバムを開く");
+        npArtist.setOnClickListener(v -> openCurrentAlbum());
         sheet.addView(npArtist, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(24)));
+        npInteractive.add(npArtist);
 
         npAlbum = makeText("", 13, COLOR_MUTED, false, false);
         npAlbum.setGravity(Gravity.CENTER);
         npAlbum.setSingleLine(true);
         npAlbum.setEllipsize(TextUtils.TruncateAt.END);
+        npAlbum.setPaintFlags(npAlbum.getPaintFlags()
+                | Paint.UNDERLINE_TEXT_FLAG);
+        npAlbum.setClickable(true);
+        npAlbum.setContentDescription("アルバムを開く");
+        npAlbum.setOnClickListener(v -> openCurrentAlbum());
         sheet.addView(npAlbum, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(20)));
+        npInteractive.add(npAlbum);
 
         LinearLayout starRow = new LinearLayout(this);
         starRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1680,7 +1812,67 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 検索のキーボードを閉じて、検索ボックスのフォーカスも外す。
+     *  再生画面を上げるとき（タップでもドラッグでも）に呼ぶ。 */
+    private void hideKeyboardAndClearSearchFocus() {
+        if (searchBox != null) searchBox.clearFocus();
+        View focused = getCurrentFocus();
+        if (focused != null) focused.clearFocus();
+        InputMethodManager imm = (InputMethodManager)
+                getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null && rootView != null) {
+            imm.hideSoftInputFromWindow(rootView.getWindowToken(), 0);
+        }
+    }
+
+    /** 再生画面のアーティスト／アルバム行タップ: その曲のアルバム詳細へ。 */
+    private void openCurrentAlbum() {
+        if (service == null) return;
+        Song current = service.getCurrentSong();
+        if (current == null) return;
+        List<Group> albumGroups = buildGroupsForMode(MODE_ALBUMS);
+        List<String> groupKeys = new ArrayList<>();
+        for (Group group : albumGroups) {
+            groupKeys.add(group.songs.isEmpty()
+                    ? AlbumActions.albumKey(group.name, 0)
+                    : AlbumActions.albumKey(group.songs.get(0).album,
+                            group.songs.get(0).albumId));
+        }
+        int index = AlbumActions.findGroupIndex(groupKeys,
+                AlbumActions.albumKey(current.album, current.albumId));
+        if (index < 0) {
+            // キーで当たらなければ、曲そのものを含むグループを探す
+            // （albumId が変わっていた場合の保険）。
+            for (int i = 0; i < albumGroups.size() && index < 0; i++) {
+                for (Song song : albumGroups.get(i).songs) {
+                    if (song.id == current.id) {
+                        index = i;
+                        break;
+                    }
+                }
+            }
+        }
+        if (index < 0) {
+            toast("アルバムが見つかりませんでした");
+            return;
+        }
+        hideKeyboardAndClearSearchFocus();
+        // 検索で絞り込んだままだとアルバムの中身が欠けて見えるので外す。
+        if (searchBox != null && searchBox.getText().length() > 0) {
+            searchBox.setText("");
+        }
+        filterText = "";
+        browseMode = MODE_ALBUMS;
+        openPlaylist = null;
+        openGroup = albumGroups.get(index);
+        applyFilterAndSort();
+        int currentIndex = visibleIndexOf(current);
+        listView.setSelection(currentIndex >= 0 ? currentIndex : 0);
+        hideSheetAnimated();
+    }
+
     private void openSheetAnimated() {
+        hideKeyboardAndClearSearchFocus();
         if (nowPlayingScreen.getVisibility() == View.VISIBLE
                 && nowPlayingScreen.getTranslationY() == 0) {
             return;
@@ -1839,6 +2031,9 @@ public class MainActivity extends Activity {
                     if (!dragging[0] && dy < -slop
                             && Math.abs(dy) > Math.abs(dx) * 1.2f) {
                         dragging[0] = true;
+                        // シートを引っ張り上げ始めたらキーボードは閉じる。
+                        // キーボードで縮んだ画面とシートが競合しないように。
+                        hideKeyboardAndClearSearchFocus();
                         nowPlayingScreen.animate().cancel();
                         updatePlayerUi();
                     }
@@ -1909,8 +2104,8 @@ public class MainActivity extends Activity {
         }
 
         npTitle.setText(current.title);
-        npArtist.setText(current.artist);
-        npAlbum.setText(current.album);
+        npArtist.setText(current.artist + " ›");
+        npAlbum.setText(current.album + " ›");
         playButton.setIconType(playing ? IconView.PAUSE : IconView.PLAY);
 
         int rating = ratingOf(current);
