@@ -1,31 +1,36 @@
 {
-  "version": "0.1.2",
-  "notes": "自動更新に対応した最初の版",
+  "version": "0.1.3",
+  "notes": "「元のaac」フォルダをスキャンから除外、JOY2など複数DiscのアルバムをDiscごとに分けて表示",
   "files": [
     {
       "path": "app/main-app.js",
-      "sha256": "d1518857ff4b886a5ffb389f1ab07e50b22a40ce053b582531b24b319dc926e4",
-      "b64": "pc/payload/0.1.2/app/main-app.js.b64"
+      "sha256": "c41bf4cc348eac881b8fe3992703b98b7d887928f9ca26ebd53a2718d167cac8",
+      "b64": "pc/payload/0.1.3/app/main-app.js.b64"
     },
     {
       "path": "app/preload.js",
       "sha256": "6f2efc76adb44613ad47a98da08f3d212f6875bea8e847ee060eb89ddcf7089a",
-      "b64": "pc/payload/0.1.2/app/preload.js.b64"
+      "b64": "pc/payload/0.1.3/app/preload.js.b64"
     },
     {
       "path": "app/renderer/app.js",
-      "sha256": "494368d284d833291d5810cf87d73b83a2013cd3e78c432271cd751719e33f37",
-      "b64": "pc/payload/0.1.2/app/renderer/app.js.b64"
+      "sha256": "4600ce9c558d84ad282129dd778d71ce66e985be0291bcf02263080617f12c58",
+      "b64": "pc/payload/0.1.3/app/renderer/app.js.b64"
+    },
+    {
+      "path": "app/renderer/disc.js",
+      "sha256": "837f24a9460b0df4c13fdb7e6842e5cf1c7b6b73f9832ddf821b696f9433eb85",
+      "b64": "pc/payload/0.1.3/app/renderer/disc.js.b64"
     },
     {
       "path": "app/renderer/index.html",
-      "sha256": "1f4550e7f0fd583b231fec656a950662dd624a201a4c6ca6673c7c071889a3d2",
-      "b64": "pc/payload/0.1.2/app/renderer/index.html.b64"
+      "sha256": "d3defcb2d4876d3fdd042b2137c0fd00f408d5585233ee1a76fa46caa49600ed",
+      "b64": "pc/payload/0.1.3/app/renderer/index.html.b64"
     },
     {
       "path": "app/renderer/style.css",
       "sha256": "6a73cd0a34dcf8ca3074b9692fd16591e99a6587bba82cf85b48f1c29b850ebd",
-      "b64": "pc/payload/0.1.2/app/renderer/style.css.b64"
+      "b64": "pc/payload/0.1.3/app/renderer/style.css.b64"
     }
   ]
 }
