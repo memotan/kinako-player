@@ -10,6 +10,31 @@ let playlists = []; // {id, name, items:[path]}
 let ratings = {};   // path -> 0..5
 let folder = null;
 
+// ---- アルバムの Disc 分け（v0.1.3、判定は disc.js） ----
+// tracks が差し替わるたびに rebuildDiscIndex() で作り直す。
+// 保存済みの古い tracks（discNo なし）でも、親フォルダ名から分けられる。
+let discByPath = new Map();
+function rebuildDiscIndex() {
+  discByPath = window.KinakoDisc ? window.KinakoDisc.resolveDiscs(tracks) : new Map();
+}
+function discInfo(t) {
+  return discByPath.get(t.path) ||
+    { label: null, order: 0, baseAlbum: t.album, displayAlbum: t.album };
+}
+function albumDisplay(t) { return discInfo(t).displayAlbum; }
+// アルバム詳細を開くためのキー。Disc が違えば別アルバムとして扱う。
+function albumKey(t) {
+  const d = discInfo(t);
+  return d.baseAlbum + '\n' + t.artist + '\n' + (d.label || '');
+}
+// アルバム順の比較: 元のアルバム名 → Disc 順（Disc1→…→Bonus Disc）→ アーティスト
+function cmpAlbumDisc(a, b) {
+  const da = discInfo(a);
+  const db = discInfo(b);
+  return cmpJa(da.baseAlbum, db.baseAlbum) || (da.order - db.order) ||
+    cmpJa(a.artist, b.artist);
+}
+
 let tab = 'songs';        // songs | artists | albums | playlists
 let detail = null;        // {type:'artist'|'album'|'playlist', key, title}
 let query = '';
@@ -86,19 +111,20 @@ function saveNow() {
 function trackMatches(t, q) {
   return t.title.toLowerCase().includes(q) ||
     t.artist.toLowerCase().includes(q) ||
-    t.album.toLowerCase().includes(q);
+    t.album.toLowerCase().includes(q) ||
+    albumDisplay(t).toLowerCase().includes(q);
 }
 function sortSongs(list) {
   const arr = list.slice();
   const byTitle = (a, b) => cmpJa(a.title, b.title);
   if (sortMode === 'title') arr.sort(byTitle);
   else if (sortMode === 'artist') arr.sort((a, b) =>
-    cmpJa(a.artist, b.artist) || cmpJa(a.album, b.album) ||
+    cmpJa(a.artist, b.artist) || cmpAlbumDisc(a, b) ||
     (a.trackNo || 999) - (b.trackNo || 999) || byTitle(a, b));
   else if (sortMode === 'rating') arr.sort((a, b) =>
     (ratings[b.path] || 0) - (ratings[a.path] || 0) || byTitle(a, b));
   else arr.sort((a, b) =>
-    cmpJa(a.album, b.album) || cmpJa(a.artist, b.artist) ||
+    cmpAlbumDisc(a, b) ||
     (a.trackNo || 999) - (b.trackNo || 999) || byTitle(a, b));
   return arr;
 }
@@ -110,10 +136,10 @@ function buildRows() {
     let list = [];
     if (detail.type === 'artist') {
       list = tracks.filter((t) => t.artist === detail.key);
-      list.sort((a, b) => cmpJa(a.album, b.album) ||
+      list.sort((a, b) => cmpAlbumDisc(a, b) ||
         (a.trackNo || 999) - (b.trackNo || 999) || cmpJa(a.title, b.title));
     } else if (detail.type === 'album') {
-      list = tracks.filter((t) => (t.album + '\n' + t.artist) === detail.key);
+      list = tracks.filter((t) => albumKey(t) === detail.key);
       list.sort((a, b) => (a.trackNo || 999) - (b.trackNo || 999) || cmpJa(a.title, b.title));
     } else if (detail.type === 'playlist') {
       const pl = playlists.find((p) => p.id === detail.key);
@@ -132,7 +158,7 @@ function buildRows() {
     for (const t of tracks) {
       if (!map.has(t.artist)) map.set(t.artist, { name: t.artist, tracks: [], albums: new Set() });
       const g = map.get(t.artist);
-      g.tracks.push(t); g.albums.add(t.album);
+      g.tracks.push(t); g.albums.add(albumKey(t));
     }
     let groups = Array.from(map.values());
     if (q) groups = groups.filter((g) =>
@@ -146,15 +172,22 @@ function buildRows() {
   } else if (tab === 'albums') {
     const map = new Map();
     for (const t of tracks) {
-      const key = t.album + '\n' + t.artist;
-      if (!map.has(key)) map.set(key, { key, album: t.album, artist: t.artist, tracks: [] });
+      const key = albumKey(t);
+      if (!map.has(key)) {
+        const d = discInfo(t);
+        map.set(key, {
+          key, album: d.displayAlbum, baseAlbum: d.baseAlbum,
+          discOrder: d.order, artist: t.artist, tracks: [],
+        });
+      }
       map.get(key).tracks.push(t);
     }
     let groups = Array.from(map.values());
     if (q) groups = groups.filter((g) =>
       g.album.toLowerCase().includes(q) || g.artist.toLowerCase().includes(q) ||
       g.tracks.some((t) => trackMatches(t, q)));
-    groups.sort((a, b) => cmpJa(a.album, b.album) || cmpJa(a.artist, b.artist));
+    groups.sort((a, b) => cmpJa(a.baseAlbum, b.baseAlbum) ||
+      (a.discOrder - b.discOrder) || cmpJa(a.artist, b.artist));
     rows = groups.map((g) => ({
       kind: 'album', key: g.key, title: g.album,
       sub: g.artist + ' ・ ' + g.tracks.length + '曲',
@@ -181,7 +214,7 @@ function rowHtml(row, index) {
     return '<div class="row' + sel + (playing ? ' playing' : '') + '" data-index="' + index + '">' +
       '<div class="rowMark">' + (playing ? '✦' : '') + '</div>' +
       '<div class="rowMain"><div class="rowTitle">' + esc(t.title) + '</div>' +
-      '<div class="rowSub">' + esc(t.artist) + ' ・ ' + esc(t.album) + '</div></div>' +
+      '<div class="rowSub">' + esc(t.artist) + ' ・ ' + esc(albumDisplay(t)) + '</div></div>' +
       (r ? '<div class="rowStars">' + '★'.repeat(r) + '</div>' : '') +
       '<div class="rowDur">' + (t.duration ? fmtTime(t.duration) : '') + '</div></div>';
   }
@@ -344,12 +377,12 @@ function prevTrack() {
 function updateNowPlaying() {
   const t = currentTrack();
   $('npTitle').textContent = t ? t.title : '曲を選んでね';
-  $('npArtist').textContent = t ? t.artist + ' ・ ' + t.album : '';
+  $('npArtist').textContent = t ? t.artist + ' ・ ' + albumDisplay(t) : '';
   renderNpStars();
   $('timeTotal').textContent = fmtTime(t && t.duration ? t.duration : audio.duration);
   if ('mediaSession' in navigator && t) {
     try {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album });
+      navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: albumDisplay(t) });
     } catch (e) { /* 対応していない環境では無視 */ }
   }
 }
@@ -551,6 +584,7 @@ async function scanFolder(path) {
     const result = await window.kinako.scanFolder(path);
     tracks = result;
     byPath = new Map(tracks.map((t) => [t.path, t]));
+    rebuildDiscIndex();
     folder = path;
     setStatus(null);
     toast(tracks.length + '曲 取り込んだよ');
@@ -769,6 +803,7 @@ async function init() {
   } else {
     audio.volume = 0.8;
   }
+  rebuildDiscIndex();
   updateModeButtons();
   updateNowPlaying();
   refresh(true);

@@ -10,6 +10,79 @@ const { pathToFileURL } = require('url');
 
 const AUDIO_EXTS = new Set(['.mp3', '.flac', '.m4a', '.wav', '.ogg', '.opus', '.aac']);
 
+// スキャンから除外するフォルダ名（完全一致のみ）。
+// 音楽整理で元の .aac を退避する「元のaac」フォルダを再スキャンで
+// 拾い直さないため（v0.1.3）。似た名前（元のaac2 / 元のAAC など）は除外しない。
+const EXCLUDED_DIR_NAMES = new Set(['元のaac']);
+
+// root 以下を再帰的に走査して音声ファイルを集める。
+// 「元のaac」という名前のフォルダは、どの深さにあっても中に入らない。
+// root 自体がその名前の場合も集めない。
+async function collectAudioFiles(root, out) {
+  if (EXCLUDED_DIR_NAMES.has(path.basename(root))) return;
+  let entries;
+  try {
+    entries = await fs.promises.readdir(root, { withFileTypes: true });
+  } catch (e) {
+    return;
+  }
+  for (const entry of entries) {
+    const full = path.join(root, entry.name);
+    if (entry.isDirectory()) {
+      if (EXCLUDED_DIR_NAMES.has(entry.name)) continue;
+      await collectAudioFiles(full, out);
+    } else if (entry.isFile() && AUDIO_EXTS.has(path.extname(entry.name).toLowerCase())) {
+      out.push(full);
+    }
+  }
+}
+
+function cleanTitle(rawTitle, filePath) {
+  const fallback = path.basename(filePath, path.extname(filePath));
+  if (!rawTitle) return fallback;
+  const t = String(rawTitle).trim();
+  if (!t) return fallback;
+  if (t.includes('\ufffd')) return fallback; // 置換文字 = 文字化け
+  if (/^トラック\s*#?\s*\d*$/.test(t)) return fallback;
+  if (/^\d+$/.test(t)) return fallback;
+  return t;
+}
+
+async function readTrack(mm, filePath) {
+  let title = null;
+  let artist = null;
+  let album = null;
+  let trackNo = 0;
+  let discNo = 0;
+  let discOf = 0;
+  let duration = 0;
+  try {
+    const meta = await mm.parseFile(filePath, { duration: false, skipCovers: true });
+    const c = meta.common || {};
+    title = c.title || null;
+    artist = c.artist || (Array.isArray(c.artists) ? c.artists[0] : null) || null;
+    album = c.album || null;
+    trackNo = (c.track && c.track.no) || 0;
+    // Disc 分け用（music-metadata では common.disk.no / disk.of）
+    discNo = (c.disk && c.disk.no) || 0;
+    discOf = (c.disk && c.disk.of) || 0;
+    duration = (meta.format && meta.format.duration) || 0;
+  } catch (e) {
+    // タグが読めなくてもファイル名で表示して再生はできるようにする
+  }
+  return {
+    path: filePath,
+    fileUrl: pathToFileURL(filePath).href,
+    title: cleanTitle(title, filePath),
+    artist: artist && String(artist).trim() ? String(artist).trim() : '不明なアーティスト',
+    album: album && String(album).trim() ? String(album).trim() : '不明なアルバム',
+    trackNo: trackNo || 0,
+    discNo: discNo || 0,
+    discOf: discOf || 0,
+    duration: duration || 0,
+  };
+}
+
 function start(deps) {
   const { app, BrowserWindow, dialog, ipcMain } = deps.electron;
   const codeDir = deps.codeDir;
@@ -80,63 +153,7 @@ function start(deps) {
     return result.filePaths[0];
   });
 
-  // ---- フォルダのスキャン ----
-  async function collectAudioFiles(root, out) {
-    let entries;
-    try {
-      entries = await fs.promises.readdir(root, { withFileTypes: true });
-    } catch (e) {
-      return;
-    }
-    for (const entry of entries) {
-      const full = path.join(root, entry.name);
-      if (entry.isDirectory()) {
-        await collectAudioFiles(full, out);
-      } else if (entry.isFile() && AUDIO_EXTS.has(path.extname(entry.name).toLowerCase())) {
-        out.push(full);
-      }
-    }
-  }
-
-  function cleanTitle(rawTitle, filePath) {
-    const fallback = path.basename(filePath, path.extname(filePath));
-    if (!rawTitle) return fallback;
-    const t = String(rawTitle).trim();
-    if (!t) return fallback;
-    if (t.includes('�')) return fallback; // 置換文字 = 文字化け
-    if (/^トラック\s*#?\s*\d*$/.test(t)) return fallback;
-    if (/^\d+$/.test(t)) return fallback;
-    return t;
-  }
-
-  async function readTrack(mm, filePath) {
-    let title = null;
-    let artist = null;
-    let album = null;
-    let trackNo = 0;
-    let duration = 0;
-    try {
-      const meta = await mm.parseFile(filePath, { duration: false, skipCovers: true });
-      const c = meta.common || {};
-      title = c.title || null;
-      artist = c.artist || (Array.isArray(c.artists) ? c.artists[0] : null) || null;
-      album = c.album || null;
-      trackNo = (c.track && c.track.no) || 0;
-      duration = (meta.format && meta.format.duration) || 0;
-    } catch (e) {
-      // タグが読めなくてもファイル名で表示して再生はできるようにする
-    }
-    return {
-      path: filePath,
-      fileUrl: pathToFileURL(filePath).href,
-      title: cleanTitle(title, filePath),
-      artist: artist && String(artist).trim() ? String(artist).trim() : '不明なアーティスト',
-      album: album && String(album).trim() ? String(album).trim() : '不明なアルバム',
-      trackNo: trackNo || 0,
-      duration: duration || 0,
-    };
-  }
-
+  // ---- フォルダのスキャン（collectAudioFiles / readTrack はモジュールスコープ） ----
   ipcMain.handle('scan-folder', async (event, folder) => {
     const files = [];
     await collectAudioFiles(folder, files);
@@ -163,4 +180,4 @@ function start(deps) {
   });
 }
 
-module.exports = { start };
+module.exports = { start, _test: { collectAudioFiles, readTrack, cleanTitle, EXCLUDED_DIR_NAMES } };

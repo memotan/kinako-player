@@ -39,7 +39,7 @@
   "scripts": {
     "build": "./build.sh",
     "start": "electron .",
-    "test": "xvfb-run -a node test/run-tests.js"
+    "test": "node test/test-disc.js && xvfb-run -a node test/run-tests.js"
   },
-  "version": "0.1.2"
+  "version": "0.1.3"
 }
