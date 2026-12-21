@@ -57,9 +57,14 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -472,6 +477,176 @@ public class MainActivity extends Activity {
         String v = value.trim();
         if (v.isEmpty() || v.equals("<unknown>") || v.contains("�")) return fallback;
         return v;
+    }
+
+    // ---- 診断（検出のみ。削除・タグ変更はしない） ----
+
+    private void runDiagnostics() {
+        Toast.makeText(this, "診断しています…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            List<Diagnostics.TrackInfo> tracks = queryAllTracksForDiagnostics();
+            Diagnostics.Result result = Diagnostics.analyze(tracks);
+            runOnUiThread(() -> showDiagnosticsDialog(tracks, result));
+        }).start();
+    }
+
+    /** 診断用に生メタデータを全曲読む（長さ0も含める）。 */
+    private List<Diagnostics.TrackInfo> queryAllTracksForDiagnostics() {
+        List<Diagnostics.TrackInfo> result = new ArrayList<>();
+        String[] projection = {
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.Media.TITLE,
+                MediaStore.Audio.Media.ARTIST,
+                MediaStore.Audio.Media.ALBUM,
+                MediaStore.Audio.Media.DURATION,
+                MediaStore.Audio.Media.TRACK,
+                MediaStore.Audio.Media.DISPLAY_NAME,
+                MediaStore.Audio.Media.RELATIVE_PATH,
+                MediaStore.Audio.Media.SIZE,
+                MediaStore.Audio.Media.MIME_TYPE,
+                MediaStore.Audio.Media.IS_RINGTONE,
+                MediaStore.Audio.Media.IS_ALARM,
+                MediaStore.Audio.Media.IS_NOTIFICATION
+        };
+        try (Cursor cursor = getContentResolver().query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                projection, null, null,
+                MediaStore.Audio.Media.TITLE + " COLLATE NOCASE")) {
+            if (cursor == null) return result;
+            int idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID);
+            int titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE);
+            int artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST);
+            int albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM);
+            int durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION);
+            int trackCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK);
+            int nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME);
+            int pathCol = cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH);
+            int sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE);
+            int mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE);
+            int ringCol = cursor.getColumnIndex(MediaStore.Audio.Media.IS_RINGTONE);
+            int alarmCol = cursor.getColumnIndex(MediaStore.Audio.Media.IS_ALARM);
+            int notifCol = cursor.getColumnIndex(MediaStore.Audio.Media.IS_NOTIFICATION);
+            while (cursor.moveToNext()) {
+                Diagnostics.TrackInfo t = new Diagnostics.TrackInfo();
+                t.id = cursor.getLong(idCol);
+                t.title = nullToEmpty(cursor.getString(titleCol));
+                t.artist = nullToEmpty(cursor.getString(artistCol));
+                t.album = nullToEmpty(cursor.getString(albumCol));
+                t.durationMs = cursor.getLong(durationCol);
+                t.track = cursor.getInt(trackCol);
+                t.fileName = nullToEmpty(cursor.getString(nameCol));
+                if (pathCol >= 0) t.relativePath = nullToEmpty(cursor.getString(pathCol));
+                if (sizeCol >= 0) t.sizeBytes = cursor.getLong(sizeCol);
+                if (mimeCol >= 0) t.mimeType = nullToEmpty(cursor.getString(mimeCol));
+                if (ringCol >= 0) t.isRingtone = cursor.getInt(ringCol) != 0;
+                if (alarmCol >= 0) t.isAlarm = cursor.getInt(alarmCol) != 0;
+                if (notifCol >= 0) t.isNotification = cursor.getInt(notifCol) != 0;
+                result.add(t);
+            }
+        } catch (Exception ignored) {
+        }
+        return result;
+    }
+
+    private static String nullToEmpty(String s) {
+        return s == null ? "" : s;
+    }
+
+    private static String diagLine(Diagnostics.TrackInfo t) {
+        String title = t.title.trim().isEmpty() ? "（曲名なし）" : t.title.trim();
+        return "・" + title + " / " + t.artist.trim() + " / " + t.album.trim()
+                + "（" + Song.formatTime(Math.max(0, t.durationMs)) + "）"
+                + "\n　" + t.relativePath + t.fileName;
+    }
+
+    private void appendDiagSection(StringBuilder sb, String heading,
+                                   List<Diagnostics.TrackInfo> list) {
+        sb.append("\n\n【").append(heading).append("】")
+                .append(list.size()).append("曲");
+        int shown = Math.min(list.size(), 100);
+        for (int i = 0; i < shown; i++) {
+            sb.append('\n').append(diagLine(list.get(i)));
+        }
+        if (list.size() > shown) {
+            sb.append("\n…ほか").append(list.size() - shown)
+                    .append("曲（全部は書き出しファイルに入っています）");
+        }
+    }
+
+    private void showDiagnosticsDialog(List<Diagnostics.TrackInfo> tracks,
+                                       Diagnostics.Result result) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("全").append(result.total).append("曲を調べました。")
+                .append("\n重複候補: ").append(result.duplicateGroups.size())
+                .append("組（").append(result.duplicateTrackCount).append("曲）")
+                .append("\n曲名がおかしい: ").append(result.titleProblems.size()).append("曲")
+                .append("\nアーティスト不明: ").append(result.unknownArtist.size()).append("曲")
+                .append("\nアルバム不明: ").append(result.unknownAlbum.size()).append("曲")
+                .append("\n長さがおかしい: ").append(result.durationProblems.size()).append("曲")
+                .append("\n\nこれは調べるだけです。曲を消したり書き換えたりはしません。");
+
+        sb.append("\n\n【重複候補】").append(result.duplicateGroups.size()).append("組");
+        int shownGroups = Math.min(result.duplicateGroups.size(), 50);
+        for (int i = 0; i < shownGroups; i++) {
+            sb.append("\n― ").append(i + 1).append("組目");
+            for (Diagnostics.TrackInfo t : result.duplicateGroups.get(i)) {
+                sb.append('\n').append(diagLine(t));
+            }
+        }
+        if (result.duplicateGroups.size() > shownGroups) {
+            sb.append("\n…ほか").append(result.duplicateGroups.size() - shownGroups)
+                    .append("組（全部は書き出しファイルに入っています）");
+        }
+        appendDiagSection(sb, "曲名がおかしい", result.titleProblems);
+        appendDiagSection(sb, "アーティスト不明", result.unknownArtist);
+        appendDiagSection(sb, "アルバム不明", result.unknownAlbum);
+        appendDiagSection(sb, "長さがおかしい", result.durationProblems);
+
+        TextView text = makeText(sb.toString(), 14, COLOR_CREAM, false, false);
+        text.setTextIsSelectable(true);
+        text.setPadding(dp(20), dp(16), dp(20), dp(16));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(text);
+
+        new AlertDialog.Builder(this)
+                .setTitle("診断結果")
+                .setView(scroll)
+                .setPositiveButton("書き出して共有",
+                        (dialog, which) -> shareDiagnostics(tracks, result))
+                .setNegativeButton("閉じる", null)
+                .show();
+    }
+
+    /** 診断結果と全曲メタデータを JSON ファイルにして共有シートを開く。 */
+    private void shareDiagnostics(List<Diagnostics.TrackInfo> tracks,
+                                  Diagnostics.Result result) {
+        new Thread(() -> {
+            try {
+                String generatedAt = new SimpleDateFormat(
+                        "yyyy-MM-dd'T'HH:mm:ssXXX", Locale.ROOT).format(new Date());
+                String json = Diagnostics.toJson(
+                        tracks, result, generatedAt, appVersionName());
+                File file = new File(getCacheDir(), ShareFileProvider.FILE_NAME);
+                try (FileOutputStream out = new FileOutputStream(file)) {
+                    out.write(json.getBytes(StandardCharsets.UTF_8));
+                }
+                Uri uri = new Uri.Builder()
+                        .scheme("content")
+                        .authority(ShareFileProvider.AUTHORITY)
+                        .appendPath(ShareFileProvider.FILE_NAME)
+                        .build();
+                Intent intent = new Intent(Intent.ACTION_SEND);
+                intent.setType("application/json");
+                intent.putExtra(Intent.EXTRA_STREAM, uri);
+                intent.putExtra(Intent.EXTRA_SUBJECT, "きなこプレイヤー 診断結果");
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                runOnUiThread(() -> startActivity(
+                        Intent.createChooser(intent, "診断結果を送る")));
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "書き出しに失敗しました", Toast.LENGTH_SHORT).show());
+            }
+        }).start();
     }
 
     private boolean matches(Song song, String query) {
@@ -1443,6 +1618,13 @@ public class MainActivity extends Activity {
         refreshParams.leftMargin = dp(10);
         refreshButton.setLayoutParams(refreshParams);
         buttonRow.addView(refreshButton);
+        Button diagnosticsButton = makePillButton("診断");
+        diagnosticsButton.setOnClickListener(v -> runDiagnostics());
+        LinearLayout.LayoutParams diagParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        diagParams.leftMargin = dp(10);
+        diagnosticsButton.setLayoutParams(diagParams);
+        buttonRow.addView(diagnosticsButton);
         screen.addView(buttonRow);
 
         FrameLayout listHolder = new FrameLayout(this);
