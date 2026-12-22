@@ -29,6 +29,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.os.IBinder;
 import android.provider.MediaStore;
 import android.provider.Settings;
@@ -154,6 +155,7 @@ public class MainActivity extends Activity {
     private EditText searchBox;
     private LinearLayout listScreen;
     private LinearLayout nowPlayingScreen;
+    private SheetLayout sheetLayout;
     private TextView subtitleText;
     private TextView emptyText;
     private ListView listView;
@@ -1959,6 +1961,7 @@ public class MainActivity extends Activity {
      */
     private LinearLayout buildNowPlayingScreen() {
         SheetLayout sheet = new SheetLayout(this);
+        sheetLayout = sheet;
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setGravity(Gravity.TOP | Gravity.START);
         sheet.setBackground(nightSkyBackground());
@@ -2477,6 +2480,9 @@ public class MainActivity extends Activity {
         if (service == null) return;
         Song current = service.getCurrentSong();
         boolean playing = service.isPlaying();
+        if (sheetLayout != null) {
+            sheetLayout.setPlaying(playing && current != null);
+        }
 
         if (current == null) {
             miniBar.setVisibility(View.GONE);
@@ -3087,23 +3093,129 @@ public class MainActivity extends Activity {
      * the sheet needs no nested container or sibling background view. The
      * view that gets translated during drags IS the content column.
      */
+    /**
+     * Now-playing sheet background stars. While music is playing and the
+     * sheet is visible, stars twinkle (random phase/speed per star) and a
+     * shooting star crosses every few to ~13 seconds. Paused or hidden:
+     * static stars, no redraw loop, no battery cost. Drawn in onDraw, i.e.
+     * behind all sheet children, so text and controls stay readable and
+     * the sheet drag/animation is untouched.
+     */
     private static class SheetLayout extends LinearLayout {
         private static final int STAR_COUNT = 140;
+        private static final long FRAME_MS = 33;
         private final float[] xs = new float[STAR_COUNT];
         private final float[] ys = new float[STAR_COUNT];
         private final float[] radii = new float[STAR_COUNT];
         private final int[] alphas = new int[STAR_COUNT];
+        private final float[] phases = new float[STAR_COUNT];
+        private final float[] speeds = new float[STAR_COUNT];
+        private final int[] colors = new int[STAR_COUNT];
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Random random = new Random();
+
+        private boolean playing;
+        private boolean loopRunning;
+        // Shooting star state.
+        private long nextShootingAt;
+        private long shootingStart;
+        private long shootingDuration;
+        private float shootingX;
+        private float shootingY;
+        private float shootingDx;
+        private float shootingDy;
 
         SheetLayout(Context context) {
             super(context);
-            Random random = new Random(20261220L);
+            Random seed = new Random(20261220L);
+            int[] palette = {
+                    Color.parseColor("#FFF3D6"), Color.parseColor("#FFF3D6"),
+                    Color.parseColor("#FFF3D6"), Color.parseColor("#FFD98A"),
+                    Color.parseColor("#F7A8B8"), Color.parseColor("#CFE4FF"),
+                    Color.parseColor("#C9B8FF"), Color.parseColor("#A8E6CF")};
             for (int i = 0; i < STAR_COUNT; i++) {
-                xs[i] = random.nextFloat();
-                ys[i] = random.nextFloat();
-                radii[i] = 0.8f + random.nextFloat() * 1.8f;
-                alphas[i] = 36 + random.nextInt(102);
+                xs[i] = seed.nextFloat();
+                ys[i] = seed.nextFloat();
+                radii[i] = 0.8f + seed.nextFloat() * 1.8f;
+                alphas[i] = 36 + seed.nextInt(102);
+                phases[i] = seed.nextFloat() * (float) (Math.PI * 2);
+                // Twinkle period roughly 1.6-4.5 seconds.
+                speeds[i] = (float) (Math.PI * 2)
+                        / (1600f + seed.nextFloat() * 2900f);
+                colors[i] = palette[seed.nextInt(palette.length)];
             }
+        }
+
+        void setPlaying(boolean playing) {
+            if (this.playing == playing) {
+                ensureLoop();
+                return;
+            }
+            this.playing = playing;
+            if (playing) {
+                scheduleShootingStar(SystemClock.uptimeMillis(), true);
+            } else {
+                shootingStart = 0;
+            }
+            ensureLoop();
+            invalidate();
+        }
+
+        private boolean shouldAnimate() {
+            return playing && getVisibility() == View.VISIBLE
+                    && getWindowVisibility() == View.VISIBLE;
+        }
+
+        private void ensureLoop() {
+            if (shouldAnimate() && !loopRunning) {
+                loopRunning = true;
+                postInvalidateDelayed(FRAME_MS);
+            }
+        }
+
+        @Override
+        protected void onVisibilityChanged(View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            if (visibility == View.VISIBLE) {
+                if (playing) {
+                    scheduleShootingStar(SystemClock.uptimeMillis(), true);
+                }
+                ensureLoop();
+            }
+            invalidate();
+        }
+
+        @Override
+        protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (visibility == View.VISIBLE) ensureLoop();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            loopRunning = false;
+            super.onDetachedFromWindow();
+        }
+
+        private void scheduleShootingStar(long now, boolean first) {
+            // First one a little sooner so the effect is noticed;
+            // afterwards every 4-13 seconds.
+            long delay = first ? 1500 + random.nextInt(2500)
+                    : 4000 + random.nextInt(9000);
+            nextShootingAt = now + delay;
+            shootingStart = 0;
+        }
+
+        private void startShootingStar(long now) {
+            shootingStart = now;
+            shootingDuration = 900 + random.nextInt(500);
+            boolean leftToRight = random.nextBoolean();
+            shootingX = leftToRight ? 0.05f + random.nextFloat() * 0.35f
+                    : 0.60f + random.nextFloat() * 0.35f;
+            shootingY = 0.04f + random.nextFloat() * 0.30f;
+            double angle = Math.toRadians(24 + random.nextInt(22));
+            shootingDx = (float) Math.cos(angle) * (leftToRight ? 1 : -1);
+            shootingDy = (float) Math.sin(angle);
         }
 
         @Override
@@ -3111,12 +3223,76 @@ public class MainActivity extends Activity {
             super.onDraw(canvas);
             int w = getWidth();
             int h = getHeight();
+            if (w <= 0 || h <= 0) return;
             float density = getResources().getDisplayMetrics().density;
-            paint.setColor(Color.parseColor("#FFF3D6"));
+            boolean animate = shouldAnimate();
+            long now = SystemClock.uptimeMillis();
+
             for (int i = 0; i < STAR_COUNT; i++) {
-                paint.setAlpha(alphas[i]);
-                canvas.drawCircle(xs[i] * w, ys[i] * h, radii[i] * density, paint);
+                float alpha = alphas[i];
+                float radius = radii[i];
+                if (animate) {
+                    double wave = 0.5 + 0.5 * Math.sin(
+                            now * speeds[i] + phases[i]);
+                    alpha = alphas[i] * (0.45f + 0.85f * (float) wave);
+                    radius = radii[i] * (0.85f + 0.35f * (float) wave);
+                }
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(colors[i]);
+                paint.setAlpha(Math.max(0, Math.min(255, (int) alpha)));
+                canvas.drawCircle(xs[i] * w, ys[i] * h, radius * density,
+                        paint);
             }
+
+            if (animate) {
+                if (shootingStart == 0 && now >= nextShootingAt) {
+                    startShootingStar(now);
+                }
+                if (shootingStart != 0) {
+                    float progress = (now - shootingStart)
+                            / (float) shootingDuration;
+                    if (progress >= 1f) {
+                        scheduleShootingStar(now, false);
+                    } else {
+                        drawShootingStar(canvas, w, h, density, progress);
+                    }
+                }
+                postInvalidateDelayed(FRAME_MS);
+            } else {
+                loopRunning = false;
+            }
+        }
+
+        private void drawShootingStar(Canvas canvas, int w, int h,
+                                      float density, float progress) {
+            float travel = 0.55f * Math.min(w, h) * 1.6f;
+            float headX = shootingX * w + shootingDx * travel * progress;
+            float headY = shootingY * h + shootingDy * travel * progress;
+            float tailLength = 110f * density;
+            float fade = (float) Math.sin(Math.PI * progress);
+            int segments = 14;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            for (int i = 0; i < segments; i++) {
+                float t0 = i / (float) segments;
+                float t1 = (i + 1) / (float) segments;
+                paint.setColor(Color.parseColor("#FFF3D6"));
+                paint.setAlpha((int) (200 * fade * (1f - t0)));
+                paint.setStrokeWidth((2.4f - 1.9f * t0) * density);
+                canvas.drawLine(
+                        headX - shootingDx * tailLength * t0,
+                        headY - shootingDy * tailLength * t0,
+                        headX - shootingDx * tailLength * t1,
+                        headY - shootingDy * tailLength * t1,
+                        paint);
+            }
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.parseColor("#FFD98A"));
+            paint.setAlpha((int) (70 * fade));
+            canvas.drawCircle(headX, headY, 7f * density, paint);
+            paint.setColor(Color.parseColor("#FFF3D6"));
+            paint.setAlpha((int) (255 * fade));
+            canvas.drawCircle(headX, headY, 2.2f * density, paint);
         }
     }
 
