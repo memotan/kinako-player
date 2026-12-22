@@ -1,7 +1,7 @@
 {
-  "versionCode": 12,
-  "versionName": "0.3.9",
-  "apk_b64": "android/kinako-player-v0.3.9.apk.b64",
-  "sha256": "0ae739cad5f899d0c7ecc4a848a0b9153bec7abcbc12169959ac00c63382eff9",
-  "notes": "再生画面の星座の線を消して、星だけにしました。再生中は星が瞬いて、時々流れ星が流れます"
+  "versionCode": 13,
+  "versionName": "0.3.10",
+  "apk_b64": "android/kinako-player-v0.3.10.apk.b64",
+  "sha256": "27f95b34e02dfe9c7c62ee6b0384daa39e5e307d1c6c9f7430bff3b3fed2a07f",
+  "notes": "再生バーとボタンを画面の下の方へ下げました。レートの★は薄く小さく、シャッフルとリピートは枠なしに。星の粒も小さくしました"
 }
