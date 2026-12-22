@@ -1,7 +1,7 @@
 {
-  "versionCode": 11,
-  "versionName": "0.3.8",
-  "apk_b64": "android/kinako-player-v0.3.8.apk.b64",
-  "sha256": "006eaeea545edb74f13c7688e014a65fcf125067c213e540ffba705561724783",
-  "notes": "重複を整理に全ファイルアクセス許可を追加しました。許可するとAndroidの確認画面なしで直接削除できます（将来のタグ直しにも使います）。残っていた本当の重複も拾えるよう判定を直しました。再生画面では、再生中に星が瞬いて、時々流れ星が流れます"
+  "versionCode": 12,
+  "versionName": "0.3.9",
+  "apk_b64": "android/kinako-player-v0.3.9.apk.b64",
+  "sha256": "0ae739cad5f899d0c7ecc4a848a0b9153bec7abcbc12169959ac00c63382eff9",
+  "notes": "再生画面の星座の線を消して、星だけにしました。再生中は星が瞬いて、時々流れ星が流れます"
 }
