@@ -92,6 +92,9 @@ public class MainActivity extends Activity {
     private static final int COLOR_GOLD_TINT = Color.parseColor("#33FFD98A");
     private static final int COLOR_DARK_TEXT = Color.parseColor("#3A1622");
     private static final int COLOR_DARK_MUTED = Color.parseColor("#6E7396");
+    // Unrated rating stars: barely-there outline (user 2026-12-22:
+    // always-on ★ looked cheap; keep them faint and small).
+    private static final int COLOR_STAR_OFF = Color.parseColor("#3D4266");
 
     private static final int SORT_ALBUM = 0;
     private static final int SORT_TITLE = 1;
@@ -1954,9 +1957,13 @@ public class MainActivity extends Activity {
      * height. No nested FrameLayout, no sibling background view, no
      * WRAP_CONTENT heights, no weights in the vertical direction. The
      * children therefore stack deterministically from the top padding:
-     * header 48, star space 230 (+8 margin), title 40, artist 24,
-     * album 20, stars 48, seek 40 (+14 margin), times 20, toggles 64,
-     * controls 84; total content 640dp + 16 top / 20 bottom padding.
+     * header 48, star space (flexible, see below) (+8 margin), title 40,
+     * artist 24, album 20, stars 36, seek 40 (+14 margin), times 20,
+     * toggles 64, controls 84; fixed content 398dp + 16 top / 20 bottom
+     * padding. The star space absorbs the rest of the screen height so
+     * the seek bar and controls sit at the bottom, in thumb reach
+     * (user 2026-12-22: controls were too high), and the starry sky
+     * gets the wide area above the title.
      * There is no measure path that can centre or collapse this column.
      */
     private LinearLayout buildNowPlayingScreen() {
@@ -1992,11 +1999,21 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
 
         // Stars only: no constellation lines (user choice 2026-12-22).
-        // The empty spacer keeps the layout height; the twinkling stars
-        // and shooting stars are drawn by SheetLayout behind everything.
+        // The spacer height is computed from the screen height (fixed
+        // content is 398dp + 36dp padding = 434dp) so the
+        // title/seek/controls block rests at the bottom of the screen
+        // instead of floating high with dead space underneath. Minimum
+        // 140dp keeps short screens usable (controls may then extend
+        // past the bottom padding rather than overlap). The twinkling
+        // stars and shooting stars are drawn by SheetLayout behind
+        // everything, across the whole sheet.
+        android.util.DisplayMetrics metrics =
+                getResources().getDisplayMetrics();
+        int screenDp = Math.round(metrics.heightPixels / metrics.density);
+        int starSpaceDp = Math.max(140, screenDp - 434);
         View starSpace = new View(this);
         LinearLayout.LayoutParams starSpaceParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(230));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(starSpaceDp));
         starSpaceParams.topMargin = dp(8);
         sheet.addView(starSpace, starSpaceParams);
 
@@ -2043,8 +2060,8 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 5; i++) {
             final int value = i + 1;
             IconView star = new IconView(this);
-            star.setIcon(IconView.STAR, COLOR_MUTED, false, false);
-            star.setIconSizeDp(30);
+            star.setIcon(IconView.STAR, COLOR_STAR_OFF, false, false);
+            star.setIconSizeDp(17);
             star.setContentDescription("レート " + value);
             star.setOnClickListener(v -> {
                 if (service == null) return;
@@ -2055,10 +2072,11 @@ public class MainActivity extends Activity {
             });
             starButtons[i] = star;
             npInteractive.add(star);
-            starRow.addView(star, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            // Touch target stays generous even though the glyph is small.
+            starRow.addView(star, new LinearLayout.LayoutParams(dp(40), dp(36)));
         }
         sheet.addView(starRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
 
         seekBar = new SeekBar(this);
         seekBar.setMax(1000);
@@ -2171,19 +2189,19 @@ public class MainActivity extends Activity {
 
     private IconView makeToggleButton(int iconType, String description) {
         IconView b = new IconView(this);
-        b.setIcon(iconType, COLOR_MUTED, false, false);
-        b.setIconSizeDp(34);
+        b.setIcon(iconType, COLOR_DARK_MUTED, false, false);
+        b.setIconSizeDp(30);
         b.setContentDescription(description);
-        b.setBackground(roundedRectBorder(COLOR_SURFACE, 999, COLOR_BORDER));
+        // No frame/pill (user 2026-12-22): icon only, state shown by
+        // colour and glow in styleToggle.
+        b.setBackground(null);
         return b;
     }
 
-    /** ON: gold icon with glow on a gold-tinted pill. OFF: muted lavender. */
+    /** ON: gold icon with glow. OFF: dim lavender-grey. No frame either way. */
     private void styleToggle(IconView button, boolean on) {
-        button.setIconColor(on ? COLOR_GOLD : COLOR_MUTED, on);
-        button.setBackground(on
-                ? roundedRectBorder(COLOR_GOLD_TINT, 999, COLOR_GOLD)
-                : roundedRectBorder(COLOR_SURFACE, 999, COLOR_BORDER));
+        button.setIconColor(on ? COLOR_GOLD : COLOR_DARK_MUTED, on);
+        button.setBackground(null);
     }
 
     // ---- now-playing sheet motion ----
@@ -2511,8 +2529,9 @@ public class MainActivity extends Activity {
             lastShownRating = rating;
             for (int i = 0; i < 5; i++) {
                 boolean filled = i < rating;
+                // Rated: small solid gold, no glow. Unrated: faint outline.
                 starButtons[i].setIcon(IconView.STAR,
-                        filled ? COLOR_GOLD : COLOR_MUTED, filled, filled);
+                        filled ? COLOR_GOLD : COLOR_STAR_OFF, false, filled);
             }
         }
 
@@ -3139,7 +3158,8 @@ public class MainActivity extends Activity {
             for (int i = 0; i < STAR_COUNT; i++) {
                 xs[i] = seed.nextFloat();
                 ys[i] = seed.nextFloat();
-                radii[i] = 0.8f + seed.nextFloat() * 1.8f;
+                float grain = seed.nextFloat();
+                radii[i] = 0.4f + grain * grain * 1.0f;
                 alphas[i] = 36 + seed.nextInt(102);
                 phases[i] = seed.nextFloat() * (float) (Math.PI * 2);
                 // Twinkle period roughly 1.6-4.5 seconds.
@@ -3281,7 +3301,7 @@ public class MainActivity extends Activity {
                 float t1 = (i + 1) / (float) segments;
                 paint.setColor(Color.parseColor("#FFF3D6"));
                 paint.setAlpha((int) (200 * fade * (1f - t0)));
-                paint.setStrokeWidth((2.4f - 1.9f * t0) * density);
+                paint.setStrokeWidth((1.6f - 1.25f * t0) * density);
                 canvas.drawLine(
                         headX - shootingDx * tailLength * t0,
                         headY - shootingDy * tailLength * t0,
@@ -3292,10 +3312,10 @@ public class MainActivity extends Activity {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(Color.parseColor("#FFD98A"));
             paint.setAlpha((int) (70 * fade));
-            canvas.drawCircle(headX, headY, 7f * density, paint);
+            canvas.drawCircle(headX, headY, 4.5f * density, paint);
             paint.setColor(Color.parseColor("#FFF3D6"));
             paint.setAlpha((int) (255 * fade));
-            canvas.drawCircle(headX, headY, 2.2f * density, paint);
+            canvas.drawCircle(headX, headY, 1.5f * density, paint);
         }
     }
 
@@ -3313,7 +3333,8 @@ public class MainActivity extends Activity {
             for (int i = 0; i < STAR_COUNT; i++) {
                 xs[i] = random.nextFloat();
                 ys[i] = random.nextFloat();
-                radii[i] = 0.8f + random.nextFloat() * 1.8f;
+                float grain = random.nextFloat();
+                radii[i] = 0.4f + grain * grain * 1.0f;
                 alphas[i] = 36 + random.nextInt(102);
             }
         }
