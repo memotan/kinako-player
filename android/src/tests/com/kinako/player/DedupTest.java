@@ -67,7 +67,7 @@ public final class DedupTest {
                 "Music/Artist/Other music/00 - Song E.mp3", 8000000));
         tracks.add(track(10, "Song E", "Artist", "Album", 200500,
                 "Music/Artist/Album - 2000/05 - Song E.m4a", 4000000));
-        // 本物がない未整理コピー同士: 触らない
+        // 本物がない未整理コピー同士: Other music を残し Spotify コピーが候補
         tracks.add(track(11, "Song F", "Artist", "Other music", 200000,
                 "Music/Artist/Other music/00 - Song F.mp3", 8000000));
         tracks.add(track(12, "Song F", "Artist", "Artist", 200000,
@@ -101,14 +101,42 @@ public final class DedupTest {
         check("other music copy is candidate", hasCandidate(cs, 9));
         check("album track kept over other music copy",
                 !hasCandidate(cs, 10));
-        check("junk-only pair untouched", !hasCandidate(cs, 11)
-                && !hasCandidate(cs, 12));
+        check("junk-only pair keeps other music, spotify copy candidate",
+                !hasCandidate(cs, 11) && hasCandidate(cs, 12));
         check("notification original kept", !hasCandidate(cs, 13));
         check("app notification copy is candidate", hasCandidate(cs, 14));
         check("download tagless copy is candidate", hasCandidate(cs, 15));
         check("single edition kept", !hasCandidate(cs, 17)
                 && !hasCandidate(cs, 18));
-        check("candidate count = 5", cs.size() == 5);
+        check("candidate count = 6", cs.size() == 6);
+
+        // 混在組: 別アーティストが混ざっても、同一アーティストの
+        // 未整理コピーだけ候補（別アーティスト版は触らない）
+        List<Diagnostics.TrackInfo> mixed = new ArrayList<>();
+        mixed.add(track(21, "Song I", "Artist", "Album", 200000,
+                "Music/Artist/Album - 2000/01 - Song I.m4a", 8000000));
+        mixed.add(track(22, "Song I", "Artist", "Other music", 200500,
+                "Music/Artist/Other music/00 - Song I.m4a", 8000000));
+        mixed.add(track(23, "Song I", "Cover Artist", "Cover Album", 201000,
+                "Music/Cover/Cover Album - 2001/01 - Song I.m4a", 8000000));
+        List<Dedup.Candidate> mixedCs = Dedup.findCandidates(mixed);
+        check("mixed group: only same-artist junk copy is candidate",
+                mixedCs.size() == 1 && hasCandidate(mixedCs, 22));
+
+        // 同一アルバム二重フォルダ＋別アルバム収録＋同名別曲の混在:
+        // 空白ゆれアーティストの二重取り込みだけ候補
+        List<Diagnostics.TrackInfo> sub = new ArrayList<>();
+        sub.add(track(31, "Song J", "中島 美嘉", "アルバム情報なし", 200000,
+                "Music/中島 美嘉/アルバム情報なし/03 - Song J.m4a", 8000000));
+        sub.add(track(32, "Song J", "中島美嘉", "アルバム情報なし", 200000,
+                "Music/中島美嘉/アルバム情報なし/03 - Song J.m4a", 9000000));
+        sub.add(track(33, "Song J", "中島 美嘉", "LOVE", 201000,
+                "Music/中島 美嘉/LOVE - 2003/04 - Song J.m4a", 9000000));
+        sub.add(track(34, "Song J", "別人", "別アルバム", 200500,
+                "Music/別人/別アルバム - 2004/01 - Song J.m4a", 9000000));
+        List<Dedup.Candidate> subCs = Dedup.findCandidates(sub);
+        check("same-album subcluster only, best/other-artist kept",
+                subCs.size() == 1 && hasCandidate(subCs, 31));
         check("coreTitle strips track prefix and copy suffix",
                 Dedup.coreTitle("12-Song-Name-_NEW-REMIX_")
                         .equals(Diagnostics.normalizeTitle("Song Name (NEW REMIX)"))

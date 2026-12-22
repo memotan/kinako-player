@@ -17,7 +17,9 @@ import java.util.Set;
  *   フォルダ、Download 直下、Other music、アプリの通知音コピー）は本物より
  *   先に候補にする。
  * - 別アルバム収録・同名別曲は候補にしない。グループ内に別のアーティストが
- *   混ざる場合も、判断が割れるので候補にしない。
+ *   混ざる場合は、アーティストごとに分けて、その中での二重取り込みや
+ *   未整理コピーだけを候補にする（別アーティストの曲は触らない）。
+ * - 本物がない未整理コピー同士は、置き場の優先度と音質で残す方を決める。
  * - 通知音・着信音フォルダ自体は対象外（アプリ側コピーだけ候補）。
  * - Download 直下のタグなしファイルは、ファイル名から曲名を取り直して
  *   Music 側に同じ曲があれば候補にする。
@@ -103,6 +105,24 @@ public final class Dedup {
         return best;
     }
 
+    /** 未整理コピー置き場の残しやすさ（大きいほど残す）。 */
+    private static int junkRank(Diagnostics.TrackInfo t) {
+        String reason = junkReason(t);
+        if (reason == null) return 3;
+        if (reason.startsWith("Other music")) return 2;
+        if (reason.startsWith("Download")) return 1;
+        return 0; // Spotify 同期コピー・アプリの通知音コピー
+    }
+
+    /** 未整理コピー同士で残す側の比較。正なら a を残す。 */
+    private static int junkKeepCompare(Diagnostics.TrackInfo a,
+                                       Diagnostics.TrackInfo b,
+                                       Map<String, Integer> folderCounts) {
+        int byRank = junkRank(a) - junkRank(b);
+        if (byRank != 0) return byRank;
+        return keepCompare(a, b, folderCounts);
+    }
+
     /** フォルダ名に Single 表記があるか（別エディション判定用）。 */
     private static boolean folderSaysSingle(Diagnostics.TrackInfo t) {
         String p = t.relativePath;
@@ -127,60 +147,115 @@ public final class Dedup {
         Diagnostics.Result diag = Diagnostics.analyze(tracks);
 
         for (List<Diagnostics.TrackInfo> group : diag.duplicateGroups) {
-            // アーティスト不明は同一視の邪魔をしない（ワイルドカード）。
-            Set<String> artists = new HashSet<>();
-            Set<String> albums = new HashSet<>();
+            // アーティストごとに分ける。アーティスト名の空白ゆれは
+            // normalizeTitle で吸収される。不明は、既知のアーティストが
+            // 1つだけならそこへ寄せ、複数なら独立した組として扱う。
+            Set<String> knownArtists = new HashSet<>();
             for (Diagnostics.TrackInfo t : group) {
                 if (!Diagnostics.isUnknownName(t.artist)) {
-                    artists.add(Diagnostics.normalizeTitle(t.artist));
+                    knownArtists.add(Diagnostics.normalizeTitle(t.artist));
                 }
-                albums.add(Diagnostics.normalizeTitle(t.album));
             }
-            // 別アーティストが混ざる組は同名別曲の可能性があるので触らない。
-            if (artists.size() > 1) continue;
-
-            if (albums.size() == 1) {
-                // 同一アルバムの二重取り込み。ただし Single 盤と通常盤の
-                // ようにエディションが違う組は別収録として残す。
-                boolean anySingle = false;
-                boolean allSingle = true;
-                for (Diagnostics.TrackInfo t : group) {
-                    if (folderSaysSingle(t)) anySingle = true;
-                    else allSingle = false;
+            Map<String, List<Diagnostics.TrackInfo>> clusters =
+                    new HashMap<>();
+            for (Diagnostics.TrackInfo t : group) {
+                String key;
+                if (!Diagnostics.isUnknownName(t.artist)) {
+                    key = Diagnostics.normalizeTitle(t.artist);
+                } else if (knownArtists.size() == 1) {
+                    key = knownArtists.iterator().next();
+                } else {
+                    key = "";
                 }
-                if (anySingle && !allSingle) continue;
-
-                Diagnostics.TrackInfo keep = bestKeep(group, folderCounts);
-                for (Diagnostics.TrackInfo t : group) {
-                    if (t == keep || isExcludedFolder(t)) continue;
-                    Candidate c = new Candidate();
-                    c.delete = t;
-                    c.keep = keep;
-                    String junk = junkReason(t);
-                    c.reason = junk != null ? junk
-                            : "同じアルバムの二重取り込み（音質の高い方を残します）";
-                    out.add(c);
-                    candidateIds.add(t.id);
+                List<Diagnostics.TrackInfo> cluster = clusters.get(key);
+                if (cluster == null) {
+                    cluster = new ArrayList<>();
+                    clusters.put(key, cluster);
                 }
-            } else {
-                // アルバムが違う組は、未整理コピーだけを候補にする。
-                // 本物（アルバムフォルダ側）がない組は触らない。
+                cluster.add(t);
+            }
+
+            for (List<Diagnostics.TrackInfo> cluster : clusters.values()) {
+                Set<Long> handled = new HashSet<>();
+
+                // 同一アルバムの二重取り込み（フォルダ名の記号ゆれは
+                // アルバム名の正規化で吸収される）。ただし Single 盤と
+                // 通常盤のようにエディションが違う組は別収録として残す。
+                Map<String, List<Diagnostics.TrackInfo>> byAlbum =
+                        new HashMap<>();
+                for (Diagnostics.TrackInfo t : cluster) {
+                    String key = Diagnostics.normalizeTitle(t.album);
+                    List<Diagnostics.TrackInfo> sub = byAlbum.get(key);
+                    if (sub == null) {
+                        sub = new ArrayList<>();
+                        byAlbum.put(key, sub);
+                    }
+                    sub.add(t);
+                }
+                for (List<Diagnostics.TrackInfo> sub : byAlbum.values()) {
+                    if (sub.size() < 2) continue;
+                    boolean anySingle = false;
+                    boolean allSingle = true;
+                    for (Diagnostics.TrackInfo t : sub) {
+                        if (folderSaysSingle(t)) anySingle = true;
+                        else allSingle = false;
+                    }
+                    if (anySingle && !allSingle) continue;
+                    Diagnostics.TrackInfo keep = bestKeep(sub, folderCounts);
+                    for (Diagnostics.TrackInfo t : sub) {
+                        if (t == keep || isExcludedFolder(t)) continue;
+                        Candidate c = new Candidate();
+                        c.delete = t;
+                        c.keep = keep;
+                        String junk = junkReason(t);
+                        c.reason = junk != null ? junk
+                                : "同じアルバムの二重取り込み（音質の高い方を残します）";
+                        out.add(c);
+                        candidateIds.add(t.id);
+                        handled.add(t.id);
+                    }
+                }
+
+                // 未整理コピー: 同じアーティストの本物（アルバム収録）が
+                // あればコピーだけ候補。本物がないコピー同士は、置き場の
+                // 優先度（Other music を Spotify 同期より先に残す）と
+                // 音質で残す方を決め、他を候補にする。
                 List<Diagnostics.TrackInfo> junks = new ArrayList<>();
                 List<Diagnostics.TrackInfo> reals = new ArrayList<>();
-                for (Diagnostics.TrackInfo t : group) {
+                for (Diagnostics.TrackInfo t : cluster) {
+                    if (handled.contains(t.id) || isExcludedFolder(t)) {
+                        continue;
+                    }
                     if (junkReason(t) != null) junks.add(t);
-                    else if (!isExcludedFolder(t)) reals.add(t);
+                    else reals.add(t);
                 }
-                if (junks.isEmpty() || reals.isEmpty()) continue;
-                Diagnostics.TrackInfo keep = bestKeep(reals, folderCounts);
-                for (Diagnostics.TrackInfo t : junks) {
-                    if (isExcludedFolder(t)) continue;
-                    Candidate c = new Candidate();
-                    c.delete = t;
-                    c.keep = keep;
-                    c.reason = junkReason(t);
-                    out.add(c);
-                    candidateIds.add(t.id);
+                if (!junks.isEmpty() && !reals.isEmpty()) {
+                    Diagnostics.TrackInfo keep = bestKeep(reals, folderCounts);
+                    for (Diagnostics.TrackInfo t : junks) {
+                        Candidate c = new Candidate();
+                        c.delete = t;
+                        c.keep = keep;
+                        c.reason = junkReason(t);
+                        out.add(c);
+                        candidateIds.add(t.id);
+                    }
+                } else if (junks.size() >= 2) {
+                    Diagnostics.TrackInfo keep = null;
+                    for (Diagnostics.TrackInfo t : junks) {
+                        if (keep == null
+                                || junkKeepCompare(t, keep, folderCounts) > 0) {
+                            keep = t;
+                        }
+                    }
+                    for (Diagnostics.TrackInfo t : junks) {
+                        if (t == keep) continue;
+                        Candidate c = new Candidate();
+                        c.delete = t;
+                        c.keep = keep;
+                        c.reason = junkReason(t);
+                        out.add(c);
+                        candidateIds.add(t.id);
+                    }
                 }
             }
         }

@@ -27,9 +27,11 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.IBinder;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -583,7 +585,10 @@ public class MainActivity extends Activity {
                 .append("\nアーティスト不明: ").append(result.unknownArtist.size()).append("曲")
                 .append("\nアルバム不明: ").append(result.unknownAlbum.size()).append("曲")
                 .append("\n長さがおかしい: ").append(result.durationProblems.size()).append("曲")
-                .append("\n\nこれは調べるだけです。曲を消したり書き換えたりはしません。");
+                .append("\n\nこれは調べるだけです。曲を消したり書き換えたりはしません。")
+                .append("\n全ファイルアクセス: ")
+                .append(hasAllFilesAccess() ? "許可済み"
+                        : "未許可（「重複を整理」から許可できます）");
 
         sb.append("\n\n【重複候補】").append(result.duplicateGroups.size()).append("組");
         int shownGroups = Math.min(result.duplicateGroups.size(), 50);
@@ -619,10 +624,48 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    // ---- 重複整理（候補を一覧で確認してから、システム確認で削除） ----
+    // ---- 重複整理（候補を一覧で確認してから削除。全ファイルアクセス許可があれば直接、なければシステム確認で） ----
 
     private static final int REQUEST_DELETE_DUPLICATES = 42;
     private int pendingDeleteCount;
+
+
+    /** 全ファイルアクセス（MANAGE_EXTERNAL_STORAGE）が許可されているか。 */
+    private boolean hasAllFilesAccess() {
+        return Build.VERSION.SDK_INT >= 30
+                && Environment.isExternalStorageManager();
+    }
+
+    /** 全ファイルアクセスの許可設定画面を開く。 */
+    private void openAllFilesAccessSettings() {
+        if (Build.VERSION.SDK_INT < 30) {
+            Toast.makeText(this, "このAndroidのバージョンでは対応していません",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            Intent intent = new Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(
+                        Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+            } catch (Exception e2) {
+                Toast.makeText(this, "設定画面を開けませんでした",
+                        Toast.LENGTH_LONG).show();
+            }
+        }
+        Toast.makeText(this,
+                "許可したら、戻って「診断」→「重複を整理」を開き直してください",
+                Toast.LENGTH_LONG).show();
+    }
+
+    private static final String ALL_FILES_ACCESS_NOTE =
+            "全ファイルアクセスを許可すると、Androidの確認画面なしで"
+            + "直接削除できます（将来のタグ直しにも使います）。"
+            + "消すのは一覧で確認してボタンを押した時だけです。";
 
     private void showDedupDialog(List<Diagnostics.TrackInfo> tracks) {
         Toast.makeText(this, "重複を調べています…", Toast.LENGTH_SHORT).show();
@@ -634,11 +677,17 @@ public class MainActivity extends Activity {
 
     private void showDedupList(List<Dedup.Candidate> candidates) {
         if (candidates.isEmpty()) {
-            new AlertDialog.Builder(this)
+            AlertDialog.Builder builder = new AlertDialog.Builder(this)
                     .setTitle("重複を整理")
-                    .setMessage("消してよい重複は見つかりませんでした。")
-                    .setPositiveButton("閉じる", null)
-                    .show();
+                    .setMessage("消してよい重複は見つかりませんでした。"
+                            + (hasAllFilesAccess() ? ""
+                                    : "\n\n" + ALL_FILES_ACCESS_NOTE))
+                    .setPositiveButton("閉じる", null);
+            if (!hasAllFilesAccess()) {
+                builder.setNeutralButton("全ファイルアクセスを許可する",
+                        (dialog, which) -> openAllFilesAccessSettings());
+            }
+            builder.show();
             return;
         }
         StringBuilder sb = new StringBuilder();
@@ -648,6 +697,9 @@ public class MainActivity extends Activity {
         sb.append("同じ曲のもう一方は残ります。別アルバムに入っている曲や、"
                 + "通知音・着信音は消しません。\n");
         sb.append("\n削除は取り消せません。一覧を確認してから進んでください。\n");
+        sb.append(hasAllFilesAccess()
+                ? "全ファイルアクセス許可済み: Androidの確認画面なしで直接削除します。\n"
+                : ALL_FILES_ACCESS_NOTE + "\n");
         for (Dedup.Candidate c : candidates) {
             sb.append("\n・").append(c.delete.title.trim())
                     .append("（").append(c.reason).append("）");
@@ -662,16 +714,24 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(text);
 
-        new AlertDialog.Builder(this)
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle("重複を整理")
                 .setView(scroll)
                 .setPositiveButton(candidates.size() + "曲を削除する",
                         (dialog, which) -> requestDeleteDuplicates(candidates))
-                .setNegativeButton("やめる", null)
-                .show();
+                .setNegativeButton("やめる", null);
+        if (!hasAllFilesAccess()) {
+            builder.setNeutralButton("全ファイルアクセスを許可する",
+                    (dialog, which) -> openAllFilesAccessSettings());
+        }
+        builder.show();
     }
 
     private void requestDeleteDuplicates(List<Dedup.Candidate> candidates) {
+        if (hasAllFilesAccess()) {
+            directDeleteDuplicates(candidates);
+            return;
+        }
         if (Build.VERSION.SDK_INT < 30) {
             new AlertDialog.Builder(this)
                     .setTitle("重複を整理")
@@ -697,6 +757,55 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "削除の確認画面を開けませんでした",
                     Toast.LENGTH_LONG).show();
         }
+    }
+
+
+    /** 全ファイルアクセス許可あり: ファイルと MediaStore 行を直接削除する。 */
+    private void directDeleteDuplicates(List<Dedup.Candidate> candidates) {
+        Toast.makeText(this, "削除しています…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            int deleted = 0;
+            int failed = 0;
+            File root = Environment.getExternalStorageDirectory();
+            String rootPath;
+            try {
+                rootPath = root.getCanonicalPath();
+            } catch (Exception e) {
+                rootPath = root.getAbsolutePath();
+            }
+            for (Dedup.Candidate c : candidates) {
+                boolean ok = false;
+                try {
+                    String rel = c.delete.relativePath + c.delete.fileName;
+                    File file = new File(root, rel);
+                    String canonical = file.getCanonicalPath();
+                    if (canonical.startsWith(rootPath + File.separator)) {
+                        boolean fileGone = !file.exists() || file.delete();
+                        Uri uri = ContentUris.withAppendedId(
+                                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                                c.delete.id);
+                        try {
+                            getContentResolver().delete(uri, null, null);
+                        } catch (Exception ignored) {
+                        }
+                        ok = fileGone && !file.exists();
+                    }
+                } catch (Exception ignored) {
+                }
+                if (ok) deleted++;
+                else failed++;
+            }
+            final int deletedCount = deleted;
+            final int failedCount = failed;
+            runOnUiThread(() -> {
+                Toast.makeText(this, deletedCount + "曲を削除しました"
+                        + (failedCount > 0
+                                ? "（" + failedCount + "曲は削除できませんでした）"
+                                : ""),
+                        Toast.LENGTH_LONG).show();
+                loadSongs();
+            });
+        }).start();
     }
 
     @Override
