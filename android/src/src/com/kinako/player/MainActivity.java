@@ -1954,7 +1954,7 @@ public class MainActivity extends Activity {
      * height. No nested FrameLayout, no sibling background view, no
      * WRAP_CONTENT heights, no weights in the vertical direction. The
      * children therefore stack deterministically from the top padding:
-     * header 48, constellation 230 (+8 margin), title 40, artist 24,
+     * header 48, star space 230 (+8 margin), title 40, artist 24,
      * album 20, stars 48, seek 40 (+14 margin), times 20, toggles 64,
      * controls 84; total content 640dp + 16 top / 20 bottom padding.
      * There is no measure path that can centre or collapse this column.
@@ -1991,11 +1991,14 @@ public class MainActivity extends Activity {
         sheet.addView(topRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
 
-        ConstellationView constellation = new ConstellationView(this);
-        LinearLayout.LayoutParams constellationParams = new LinearLayout.LayoutParams(
+        // Stars only: no constellation lines (user choice 2026-12-22).
+        // The empty spacer keeps the layout height; the twinkling stars
+        // and shooting stars are drawn by SheetLayout behind everything.
+        View starSpace = new View(this);
+        LinearLayout.LayoutParams starSpaceParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(230));
-        constellationParams.topMargin = dp(8);
-        sheet.addView(constellation, constellationParams);
+        starSpaceParams.topMargin = dp(8);
+        sheet.addView(starSpace, starSpaceParams);
 
         npTitle = makeText("", 24, COLOR_CREAM, true, true);
         npTitle.setGravity(Gravity.CENTER);
@@ -3326,92 +3329,6 @@ public class MainActivity extends Activity {
                 paint.setAlpha(alphas[i]);
                 canvas.drawCircle(xs[i] * w, ys[i] * h, radii[i] * density, paint);
             }
-        }
-    }
-
-    private static class ConstellationView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private static final float[][] POINTS = {
-                {0.14f, 0.30f}, {0.30f, 0.16f}, {0.46f, 0.34f},
-                {0.50f, 0.52f},
-                {0.66f, 0.30f}, {0.84f, 0.18f}, {0.88f, 0.44f},
-                {0.68f, 0.72f}, {0.36f, 0.76f}, {0.16f, 0.62f}
-        };
-        private static final int[][] LINKS = {
-                {0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6},
-                {6, 3}, {3, 7}, {7, 8}, {8, 9}, {9, 3}, {2, 4}
-        };
-        private static final int[] STAR_COLORS = {
-                Color.parseColor("#FFD98A"), Color.parseColor("#F7A8B8"),
-                Color.parseColor("#CFE4FF"), Color.parseColor("#FFB27D"),
-                Color.parseColor("#C9B8FF"), Color.parseColor("#A8E6CF")
-        };
-
-        ConstellationView(Context context) {
-            super(context);
-        }
-
-        @Override
-        protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            float w = getWidth();
-            float h = getHeight();
-            float density = getResources().getDisplayMetrics().density;
-
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.2f * density);
-            for (int i = 0; i < LINKS.length; i++) {
-                float[] a = POINTS[LINKS[i][0]];
-                float[] b = POINTS[LINKS[i][1]];
-                if (i % 2 == 0) {
-                    paint.setColor(Color.parseColor("#F7A8B8"));
-                    paint.setAlpha(110);
-                } else {
-                    paint.setColor(Color.parseColor("#FFF3D6"));
-                    paint.setAlpha(56);
-                }
-                canvas.drawLine(a[0] * w, a[1] * h, b[0] * w, b[1] * h, paint);
-            }
-
-            paint.setStyle(Paint.Style.FILL);
-            for (int i = 0; i < POINTS.length; i++) {
-                if (i == 3) continue;
-                float cx = POINTS[i][0] * w;
-                float cy = POINTS[i][1] * h;
-                int color = STAR_COLORS[i % STAR_COLORS.length];
-                drawSparkle(canvas, cx, cy, 7f * density, color, 220);
-            }
-
-            float cx = POINTS[3][0] * w;
-            float cy = POINTS[3][1] * h;
-            int pink = Color.parseColor("#F7A8B8");
-            for (int ring = 4; ring >= 1; ring--) {
-                paint.setColor(pink);
-                paint.setAlpha(18 + (4 - ring) * 16);
-                canvas.drawCircle(cx, cy, ring * 13f * density, paint);
-            }
-            drawSparkle(canvas, cx, cy, 30f * density, pink, 255);
-            paint.setColor(Color.parseColor("#FFF3D6"));
-            paint.setAlpha(255);
-            canvas.drawCircle(cx, cy, 4.5f * density, paint);
-        }
-
-        private void drawSparkle(Canvas canvas, float cx, float cy, float size,
-                                 int color, int alpha) {
-            float waist = size * 0.18f;
-            Path path = new Path();
-            path.moveTo(cx, cy - size);
-            path.quadTo(cx + waist, cy - waist, cx + size, cy);
-            path.quadTo(cx + waist, cy + waist, cx, cy + size);
-            path.quadTo(cx - waist, cy + waist, cx - size, cy);
-            path.quadTo(cx - waist, cy - waist, cx, cy - size);
-            path.close();
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(color);
-            paint.setAlpha(alpha / 4);
-            canvas.drawCircle(cx, cy, size * 1.15f, paint);
-            paint.setAlpha(alpha);
-            canvas.drawPath(path, paint);
         }
     }
 }
