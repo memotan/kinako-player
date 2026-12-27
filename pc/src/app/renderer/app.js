@@ -49,6 +49,8 @@ let shuffle = false;
 let repeat = 0;           // 0 off, 1 all, 2 one
 let pendingResumePos = 0;
 let seeking = false;
+let miniMode = false;     // ミニモード中か（v0.1.4）
+let miniPos = null;       // ミニウィンドウの位置（保存して次回も同じ場所に出す）
 let scanning = false;
 
 // ---------- アイコン（細い線で描く） ----------
@@ -103,6 +105,7 @@ function saveNow() {
     volume: Math.round(audio.volume * 100),
     lastPath: currentPath,
     lastPos: currentPath ? audio.currentTime : 0,
+    miniPos,
   };
   window.kinako.saveState(state);
 }
@@ -621,6 +624,22 @@ function makeStars() {
   }
 }
 
+// ---------- ミニモード（v0.1.4） ----------
+// ウィンドウの大きさと最前面はメインプロセス側で切り替える。
+// 同じ audio 要素のままなので再生は途切れない。
+async function setMiniModeUI(enabled) {
+  if (enabled === miniMode) return;
+  let result = null;
+  try {
+    result = await window.kinako.setMiniMode(enabled, miniPos);
+  } catch (e) { /* 失敗したら表示も変えない */ }
+  if (!result) return;
+  miniMode = !!result.mini;
+  if (result.miniPos) miniPos = result.miniPos;
+  document.body.classList.toggle('mini', miniMode);
+  saveSoon();
+}
+
 function bindEvents() {
   document.querySelectorAll('#tabs .tab').forEach((b) => {
     b.onclick = () => { tab = b.dataset.tab; detail = null; selected = -1; refresh(true); };
@@ -676,6 +695,11 @@ function bindEvents() {
   document.addEventListener('click', (e) => {
     if (!$('contextMenu').contains(e.target)) hideMenu();
   });
+
+  $('miniBtn').onclick = (e) => { setMiniModeUI(true); e.currentTarget.blur(); };
+  $('miniRestoreBtn').onclick = (e) => { setMiniModeUI(false); e.currentTarget.blur(); };
+  $('npInfo').addEventListener('dblclick', () => { if (miniMode) setMiniModeUI(false); });
+  window.kinako.onMiniMoved((p) => { miniPos = p; saveSoon(); });
 
   $('playBtn').onclick = (e) => { togglePlay(); e.currentTarget.blur(); };
   $('nextBtn').onclick = (e) => { nextTrack(false); e.currentTarget.blur(); };
@@ -741,6 +765,7 @@ function bindEvents() {
     if (e.key === 'Escape') { hideMenu(); return; }
     if (typing) return;
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    else if (miniMode) { /* ミニ中は一覧操作をしない */ }
     else if (e.key === 'Enter' && selected >= 0) playFromRow(selected);
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -786,6 +811,7 @@ async function init() {
     $('sort').value = sortMode;
     shuffle = !!state.shuffle;
     repeat = state.repeat || 0;
+    if (state.miniPos && typeof state.miniPos.x === 'number') miniPos = state.miniPos;
     if (typeof state.volume === 'number') {
       audio.volume = state.volume / 100;
       $('volume').value = state.volume;

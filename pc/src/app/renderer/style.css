@@ -213,3 +213,34 @@ input[type="range"]::-webkit-slider-thumb {
   border: 1px solid var(--border); border-radius: 999px;
   padding: 9px 20px; font-size: 14px;
 }
+
+/* ---------- ミニモード（v0.1.4）: 小さい常時最前面ウィンドウ ---------- */
+#miniRestoreBtn { display: none; }
+body.mini header,
+body.mini #toolbar,
+body.mini #detailBar,
+body.mini #statusBar,
+body.mini main,
+body.mini #npVolume,
+body.mini #shuffleBtn,
+body.mini #repeatBtn,
+body.mini #npStars { display: none !important; }
+body.mini footer {
+  flex: 1;
+  display: flex; flex-direction: column; justify-content: center;
+  gap: 2px; padding: 8px 14px 10px;
+  position: relative;
+}
+body.mini #npInfo { padding-right: 64px; }
+body.mini #npTitle { font-size: 15px; }
+body.mini #npArtist { font-size: 11px; }
+body.mini #npControls { gap: 10px; margin-top: 4px; }
+body.mini .iconBtn { width: 38px; height: 38px; }
+body.mini .iconBtn.big { width: 48px; height: 48px; }
+body.mini #seekRow { margin-top: 4px; }
+body.mini #seekRow span { min-width: 34px; font-size: 11px; }
+body.mini #miniRestoreBtn {
+  display: block;
+  position: absolute; top: 8px; right: 12px;
+  padding: 4px 14px; font-size: 12px;
+}

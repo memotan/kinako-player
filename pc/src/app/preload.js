@@ -7,4 +7,6 @@ contextBridge.exposeInMainWorld('kinako', {
   getVersion: () => ipcRenderer.invoke('get-version'),
   loadState: () => ipcRenderer.invoke('load-state'),
   saveState: (state) => ipcRenderer.invoke('save-state', state),
+  setMiniMode: (enabled, savedPos) => ipcRenderer.invoke('set-mini-mode', enabled, savedPos),
+  onMiniMoved: (cb) => ipcRenderer.on('mini-moved', (_e, p) => cb(p)),
 });

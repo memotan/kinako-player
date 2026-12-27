@@ -88,6 +88,12 @@ function start(deps) {
   const codeDir = deps.codeDir;
   let mainWindow = null;
 
+  // ---- ミニモード（v0.1.4）: 小さい常時最前面ウィンドウ ----
+  const MINI_SIZE = { width: 340, height: 150 };
+  const NORMAL_MIN = { width: 760, height: 520 };
+  let miniMode = false;
+  let normalBounds = null; // ミニ化直前の通常ウィンドウの位置と大きさ
+
   function stateFilePath() {
     return path.join(app.getPath('userData'), 'kinako-data.json');
   }
@@ -113,6 +119,14 @@ function start(deps) {
       deps.markBootSuccess();
     });
     mainWindow.loadFile(path.join(codeDir, 'renderer', 'index.html'));
+    // ミニ中にドラッグで動かしたら位置をレンダラーへ知らせる（次回の復元用）
+    mainWindow.on('moved', () => {
+      if (!miniMode || mainWindow.isDestroyed()) return;
+      const b = mainWindow.getBounds();
+      if (!mainWindow.webContents.isDestroyed()) {
+        mainWindow.webContents.send('mini-moved', { x: b.x, y: b.y });
+      }
+    });
   }
 
   createWindow();
@@ -123,6 +137,39 @@ function start(deps) {
 
   // ---- 実行中のコードの版（画面表示用） ----
   ipcMain.handle('get-version', async () => deps.appVersion);
+
+  // ---- ミニモード切り替え ----
+  // 同じウィンドウ・同じレンダラーのまま大きさと最前面だけを変えるので、
+  // 再生は途切れない。戻すときはミニ化直前の位置と大きさに復元する。
+  ipcMain.handle('set-mini-mode', async (_event, enabled, savedPos) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return null;
+    if (enabled && !miniMode) {
+      normalBounds = mainWindow.getBounds();
+      const pos = (savedPos && typeof savedPos.x === 'number' && typeof savedPos.y === 'number')
+        ? savedPos : { x: normalBounds.x, y: normalBounds.y };
+      miniMode = true;
+      mainWindow.setMinimumSize(280, 110);
+      mainWindow.setAlwaysOnTop(true);
+      mainWindow.setBounds({ x: Math.round(pos.x), y: Math.round(pos.y),
+        width: MINI_SIZE.width, height: MINI_SIZE.height });
+      const b = mainWindow.getBounds();
+      return { mini: true, miniPos: { x: b.x, y: b.y },
+        alwaysOnTop: mainWindow.isAlwaysOnTop(), bounds: b };
+    }
+    if (!enabled && miniMode) {
+      const b = mainWindow.getBounds();
+      const miniPos = { x: b.x, y: b.y };
+      miniMode = false;
+      mainWindow.setAlwaysOnTop(false);
+      mainWindow.setMinimumSize(NORMAL_MIN.width, NORMAL_MIN.height);
+      if (normalBounds) mainWindow.setBounds(normalBounds);
+      return { mini: false, miniPos,
+        alwaysOnTop: mainWindow.isAlwaysOnTop(), bounds: mainWindow.getBounds() };
+    }
+    const b = mainWindow.getBounds();
+    return { mini: miniMode, miniPos: { x: b.x, y: b.y },
+      alwaysOnTop: mainWindow.isAlwaysOnTop(), bounds: b };
+  });
 
   // ---- 状態の保存 / 読み込み (%AppData%\きなこプレイヤーPC\kinako-data.json) ----
   ipcMain.handle('load-state', async () => {

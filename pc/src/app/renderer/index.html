@@ -9,10 +9,11 @@
 <body>
 <div id="stars"></div>
 <header id="header">
-  <div id="appTitle"><span class="sparkle">✦</span> きなこプレイヤーPC <span id="version">v0.1.3</span></div>
+  <div id="appTitle"><span class="sparkle">✦</span> きなこプレイヤーPC <span id="version">v0.1.4</span></div>
   <div id="folderLabel"></div>
   <button id="pickFolderBtn" class="pillBtn">フォルダを選ぶ</button>
   <button id="rescanBtn" class="pillBtn">再スキャン</button>
+  <button id="miniBtn" class="pillBtn" title="小さい常時最前面ウィンドウにする">ミニ</button>
 </header>
 
 <div id="toolbar">
@@ -64,6 +65,7 @@
       <span id="timeTotal">0:00</span>
     </div>
   </div>
+  <button id="miniRestoreBtn" class="pillBtn" title="元の大きさに戻す">戻す</button>
   <div id="npVolume">
     <span>音量</span>
     <input id="volume" type="range" min="0" max="100" value="80">
