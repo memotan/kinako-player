@@ -1,36 +1,36 @@
 {
-  "version": "0.1.7",
-  "notes": "5秒送り・戻しボタンを追加（左右矢印キーでも操作可能）",
+  "version": "0.1.8",
+  "notes": "全体ショートカット追加 F4で5秒戻す、F5で5秒送る（MuseScore使用中でも有効）",
   "files": [
     {
       "path": "app/main-app.js",
-      "sha256": "023b57b62a9eac625976a0601e7baf335b62735fa197574be52d8d024f2b85a8",
-      "b64": "pc/payload/0.1.7/app/main-app.js.b64"
+      "sha256": "46d96eefec47250e49ff472274e9252d192543ff1648dc262ff9033043b456e8",
+      "b64": "pc/payload/0.1.8/app/main-app.js.b64"
     },
     {
       "path": "app/preload.js",
-      "sha256": "cfbe8de4d02e8c0751b5ff2042bb517ade6de46ee54a97dee2c85dafa51e5d94",
-      "b64": "pc/payload/0.1.7/app/preload.js.b64"
+      "sha256": "6fde396e3365f5c989b80122ee29f0ceaa111523f7db3fb5ebd3039d76f61c17",
+      "b64": "pc/payload/0.1.8/app/preload.js.b64"
     },
     {
       "path": "app/renderer/app.js",
-      "sha256": "d538bc5b60ae46487ba0afed038723b6e1de67a96d69973225a5c8a3e0da733d",
-      "b64": "pc/payload/0.1.7/app/renderer/app.js.b64"
+      "sha256": "41ebed4f625f7183a1a0035bfb38a95bcbc5d73dcc4aa10e6d6b086f37b2d6b4",
+      "b64": "pc/payload/0.1.8/app/renderer/app.js.b64"
     },
     {
       "path": "app/renderer/disc.js",
       "sha256": "837f24a9460b0df4c13fdb7e6842e5cf1c7b6b73f9832ddf821b696f9433eb85",
-      "b64": "pc/payload/0.1.7/app/renderer/disc.js.b64"
+      "b64": "pc/payload/0.1.8/app/renderer/disc.js.b64"
     },
     {
       "path": "app/renderer/index.html",
-      "sha256": "ad495f24f162039c48b46d75d315e6ecb8e9c1e8955fc6a1e90b7d9cc83d82ed",
-      "b64": "pc/payload/0.1.7/app/renderer/index.html.b64"
+      "sha256": "cdecf012da4aec99dfbf1540f094e50ba865836a5bf111ce03b190e0a07713cd",
+      "b64": "pc/payload/0.1.8/app/renderer/index.html.b64"
     },
     {
       "path": "app/renderer/style.css",
       "sha256": "0fe8071f302ccbc9dca5a3fd544f2581b2f2e5de5f1f09a29fce5a26a0acf7ce",
-      "b64": "pc/payload/0.1.7/app/renderer/style.css.b64"
+      "b64": "pc/payload/0.1.8/app/renderer/style.css.b64"
     }
   ]
 }
