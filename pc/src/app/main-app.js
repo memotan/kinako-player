@@ -89,7 +89,9 @@ function start(deps) {
   let mainWindow = null;
 
   // ---- ミニモード（v0.1.4）: 小さい常時最前面ウィンドウ ----
-  const MINI_SIZE = { width: 340, height: 150 };
+  // v0.1.6: 高さ150だと再生バーが窓の外に隠れたため190にし、最小高さも同じにした
+  const MINI_SIZE = { width: 340, height: 190 };
+  const MINI_MIN = { width: 280, height: 190 };
   const NORMAL_MIN = { width: 760, height: 520 };
   let miniMode = false;
   let normalBounds = null; // ミニ化直前の通常ウィンドウの位置と大きさ
@@ -148,7 +150,7 @@ function start(deps) {
       const pos = (savedPos && typeof savedPos.x === 'number' && typeof savedPos.y === 'number')
         ? savedPos : { x: normalBounds.x, y: normalBounds.y };
       miniMode = true;
-      mainWindow.setMinimumSize(280, 110);
+      mainWindow.setMinimumSize(MINI_MIN.width, MINI_MIN.height);
       mainWindow.setAlwaysOnTop(true);
       mainWindow.setBounds({ x: Math.round(pos.x), y: Math.round(pos.y),
         width: MINI_SIZE.width, height: MINI_SIZE.height });
