@@ -1,36 +1,36 @@
 {
-  "version": "0.1.5",
-  "notes": "ミニモードの文字表示を調整: 余白を増やし、アーティスト名だけを表示",
+  "version": "0.1.6",
+  "notes": "ミニモードで再生バーが最初から見えるように高さを調整",
   "files": [
     {
       "path": "app/main-app.js",
-      "sha256": "ef098956cde9bfa090da3e7c76fcf63ed33b8a8b761e82c48e956ab529b14997",
-      "b64": "pc/payload/0.1.5/app/main-app.js.b64"
+      "sha256": "023b57b62a9eac625976a0601e7baf335b62735fa197574be52d8d024f2b85a8",
+      "b64": "pc/payload/0.1.6/app/main-app.js.b64"
     },
     {
       "path": "app/preload.js",
       "sha256": "cfbe8de4d02e8c0751b5ff2042bb517ade6de46ee54a97dee2c85dafa51e5d94",
-      "b64": "pc/payload/0.1.5/app/preload.js.b64"
+      "b64": "pc/payload/0.1.6/app/preload.js.b64"
     },
     {
       "path": "app/renderer/app.js",
       "sha256": "8858b177da3fdd16fb44edb49e2165ad654aec7c51137f7d935616105072016d",
-      "b64": "pc/payload/0.1.5/app/renderer/app.js.b64"
+      "b64": "pc/payload/0.1.6/app/renderer/app.js.b64"
     },
     {
       "path": "app/renderer/disc.js",
       "sha256": "837f24a9460b0df4c13fdb7e6842e5cf1c7b6b73f9832ddf821b696f9433eb85",
-      "b64": "pc/payload/0.1.5/app/renderer/disc.js.b64"
+      "b64": "pc/payload/0.1.6/app/renderer/disc.js.b64"
     },
     {
       "path": "app/renderer/index.html",
-      "sha256": "2550ac78c57d976985707bd5a338f0f282f3f049d985021755b3d731a7a3e18a",
-      "b64": "pc/payload/0.1.5/app/renderer/index.html.b64"
+      "sha256": "26abf6f85ec7459666e451d82eadbb18546d3341e9dda8755d880f9f459256f9",
+      "b64": "pc/payload/0.1.6/app/renderer/index.html.b64"
     },
     {
       "path": "app/renderer/style.css",
       "sha256": "3e35aa9524a813da0e8ac9a2fe6b935bb541af2f441b32e270fb1f04a4afacb5",
-      "b64": "pc/payload/0.1.5/app/renderer/style.css.b64"
+      "b64": "pc/payload/0.1.6/app/renderer/style.css.b64"
     }
   ]
 }
