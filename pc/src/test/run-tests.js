@@ -2,8 +2,8 @@
 // 使い方: node test/run-tests.js
 //  - 回帰: 行レイアウト / アーティスト・アルバム単クリック / 戻る / 曲ダブルクリック再生
 //  - v0.1.3: 「元のaac」フォルダのスキャン除外 / Disc フォルダごとのアルバム分け表示
-//  - 更新: ローカルHTTPで v0.1.5 ペイロードを配り、再起動後に適用・昇格を確認
-//  - ロールバック: 起動で例外を投げる v0.1.6 を配り、前の版に戻ることを確認
+//  - 更新: ローカルHTTPで v0.1.6 ペイロードを配り、再起動後に適用・昇格を確認
+//  - ロールバック: 起動で例外を投げる v0.1.7 を配り、前の版に戻ることを確認
 //  - 破損: sha256 不一致ペイロードが拒否されることを確認
 'use strict';
 const fs = require('fs');
@@ -81,17 +81,17 @@ function makeRepo(name, version, mutate) {
     version, repo, 'テスト用 v' + version, appCopy], { stdio: 'pipe' });
   return repo;
 }
-const repoBundled = makeRepo('v013', '0.1.3', null);
-const repoNext = makeRepo('v014', '0.1.5', (appCopy) => {
+const repoBundled = makeRepo('bundled', '0.1.4', null);
+const repoNext = makeRepo('next', '0.1.6', (appCopy) => {
   const idx = path.join(appCopy, 'renderer', 'index.html');
   fs.writeFileSync(idx, fs.readFileSync(idx, 'utf8')
-    .replace('<title>きなこプレイヤーPC</title>', '<title>きなこプレイヤーPC [v0.1.5-test-marker]</title>'));
+    .replace('<title>きなこプレイヤーPC</title>', '<title>きなこプレイヤーPC [v0.1.6-test-marker]</title>'));
 });
-const repoBroken = makeRepo('v015', '0.1.6', (appCopy) => {
+const repoBroken = makeRepo('broken', '0.1.7', (appCopy) => {
   fs.writeFileSync(path.join(appCopy, 'main-app.js'),
     "'use strict';\nmodule.exports = { start() { throw new Error('テスト用: 起動失敗'); } };\n");
 });
-const repoCorrupt = makeRepo('corrupt', '0.1.5', null);
+const repoCorrupt = makeRepo('corrupt', '0.1.6', null);
 {
   const mf = path.join(repoCorrupt, 'pc', 'latest.json');
   const manifest = JSON.parse(fs.readFileSync(mf, 'utf8'));
@@ -223,13 +223,13 @@ async function main() {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   console.log('workdir: ' + WORK + ' server port: ' + server.address().port);
 
-  // ===== A. 回帰テスト（更新なし: latest=0.1.4） =====
+  // ===== A. 回帰テスト（更新なし: latest=0.1.5） =====
   serveRoot = repoBundled;
   const udA = path.join(WORK, 'ud-a');
   seedState(udA);
   let h = await launch(udA);
-  await h.page.waitFor("document.getElementById('version').textContent === 'v0.1.4'", 15000, 'version label');
-  check('A1 版表示が v0.1.4', true);
+  await h.page.waitFor("document.getElementById('version').textContent === 'v0.1.5'", 15000, 'version label');
+  check('A1 版表示が v0.1.5', true);
   await h.page.waitFor("document.querySelectorAll('#listSpacer .row').length >= 4", 15000, 'rows');
   const tops = await h.page.eval(
     "Array.from(document.querySelectorAll('#listSpacer .row')).map(el => Math.round(el.getBoundingClientRect().top))");
@@ -271,7 +271,7 @@ async function main() {
   check('A6 曲ダブルクリックで再生される', npTitle === firstTitle,
     'npTitle=' + npTitle + ' expected=' + firstTitle);
 
-  // v0.1.4: ミニモード（小さい常時最前面ウィンドウ）への切り替えと復元
+  // v0.1.5: ミニモード（小さい常時最前面ウィンドウ）への切り替えと復元
   const sizeBefore = await h.page.eval('[window.innerWidth, window.innerHeight]');
   await h.page.eval("document.getElementById('miniBtn').click()");
   await h.page.waitFor("document.body.classList.contains('mini')", 10000, 'mini on');
@@ -280,11 +280,16 @@ async function main() {
     "({w: window.innerWidth, h: window.innerHeight," +
     " listHidden: getComputedStyle(document.querySelector('main')).display === 'none'," +
     " restoreVisible: getComputedStyle(document.getElementById('miniRestoreBtn')).display !== 'none'," +
-    " title: document.getElementById('npTitle').textContent})");
+    " title: document.getElementById('npTitle').textContent," +
+    " artist: document.getElementById('npArtist').textContent," +
+    " titleLeft: Math.round(document.getElementById('npTitle').getBoundingClientRect().left)})");
   check('A6b ミニ化で窓が小さくなり一覧が消えて戻すボタンが出る',
     miniState.w <= 360 && miniState.h <= 170 && miniState.listHidden &&
     miniState.restoreVisible && miniState.title.length > 0,
     JSON.stringify(miniState) + ' before=' + JSON.stringify(sizeBefore));
+  check('A6f ミニではアーティスト名だけで左余白がある',
+    miniState.artist === 'アーティストA' && miniState.titleLeft >= 14,
+    JSON.stringify(miniState));
   const miniIpc = await h.page.eval('window.kinako.setMiniMode(true, null)');
   check('A6e ミニ中は常時最前面フラグが立っている',
     miniIpc && miniIpc.mini === true && miniIpc.alwaysOnTop === true,
@@ -349,44 +354,46 @@ async function main() {
     artistSub.includes('4アルバム'), 'sub=' + artistSub);
   await stop(h);
 
-  // ===== B. 更新シミュレーション v0.1.4 -> v0.1.5 =====
+  // ===== B. 更新シミュレーション v0.1.5 -> v0.1.6 =====
   serveRoot = repoNext;
   const udB = path.join(WORK, 'ud-b');
   seedState(udB);
   h = await launch(udB);
-  await h.page.waitFor("document.getElementById('version').textContent === 'v0.1.4'", 15000, 'v0.1.3 boot');
-  const stB1 = await waitForState(udB, (s) => s.pendingVersion === '0.1.5', 30000, 'pending 0.1.5');
-  check('B1 v0.1.5 をダウンロードし pending になった', true, JSON.stringify(stB1));
-  check('B2 code/0.1.5 にコードが展開された',
-    fs.existsSync(path.join(udB, 'code', '0.1.5', 'main-app.js')) &&
-    fs.existsSync(path.join(udB, 'code', '0.1.5', 'renderer', 'index.html')));
+  await h.page.waitFor("document.getElementById('version').textContent === 'v0.1.5'", 15000, 'v0.1.3 boot');
+  const stB1 = await waitForState(udB, (s) => s.pendingVersion === '0.1.6', 30000, 'pending 0.1.6');
+  check('B1 v0.1.6 をダウンロードし pending になった', true, JSON.stringify(stB1));
+  check('B2 code/0.1.6 にコードが展開された',
+    fs.existsSync(path.join(udB, 'code', '0.1.6', 'main-app.js')) &&
+    fs.existsSync(path.join(udB, 'code', '0.1.6', 'renderer', 'index.html')));
   await stop(h); // ダイアログで「あとで」を選んだ相当（次回起動で適用）
   h = await launch(udB);
-  await h.page.waitFor("document.getElementById('version').textContent === 'v0.1.5'", 15000, 'v0.1.5 boot');
+  await h.page.waitFor("document.getElementById('version').textContent === 'v0.1.6'", 15000, 'v0.1.6 boot');
   const titleB = await h.page.eval('document.title');
-  check('B3 再起動後に v0.1.5 コードが実行されている',
-    titleB.includes('v0.1.5-test-marker'), 'title=' + titleB);
+  check('B3 再起動後に v0.1.6 コードが実行されている',
+    titleB.includes('v0.1.6-test-marker'), 'title=' + titleB);
   const stB2 = await waitForState(udB,
-    (s) => s.currentVersion === '0.1.5' && !s.pendingVersion, 15000, 'promoted');
+    (s) => s.currentVersion === '0.1.6' && !s.pendingVersion, 15000, 'promoted');
   check('B4 起動成功で current に昇格した',
-    stB2.previousVersion === '0.1.4', JSON.stringify(stB2));
+    stB2.previousVersion === '0.1.5', JSON.stringify(stB2));
 
-  // ===== C. ロールバック v0.1.6（起動で例外） =====
+  // ===== C. ロールバック v0.1.7（起動で例外） =====
   serveRoot = repoBroken;
-  // h は v0.1.5 で起動中。更新チェックは起動時1回だけなので再起動して取りに行く
+  // h は v0.1.6 で起動中。更新チェックは起動時1回だけなので再起動して取りに行く
   await stop(h);
   h = await launch(udB);
-  await h.page.waitFor("document.getElementById('version').textContent === 'v0.1.5'", 15000, 'v0.1.5 again');
-  await waitForState(udB, (s) => s.pendingVersion === '0.1.6', 30000, 'pending 0.1.6');
-  check('C1 壊れた v0.1.6 もダウンロード自体は pending になる', true);
+  await h.page.waitFor("document.getElementById('version').textContent === 'v0.1.6'", 15000, 'v0.1.6 again');
+  await waitForState(udB, (s) => s.pendingVersion === '0.1.7', 30000, 'pending 0.1.7');
+  check('C1 壊れた v0.1.7 もダウンロード自体は pending になる', true);
   await stop(h);
   h = await launch(udB); // 試し起動 -> 例外 -> ローダーが再起動 -> ロールバック
-  await h.page.waitFor("document.getElementById('version').textContent === 'v0.1.5'", 30000, 'rollback boot');
-  const stC = readUpdateState(udB);
-  check('C2 試し起動失敗で v0.1.5 にロールバックし画面が開いた',
-    stC.currentVersion === '0.1.5' && !stC.pendingVersion &&
-    stC.failedVersion === '0.1.6' &&
-    !fs.existsSync(path.join(udB, 'code', '0.1.6')),
+  await h.page.waitFor("document.getElementById('version').textContent === 'v0.1.6'", 30000, 'rollback boot');
+  const stC = await waitForState(udB,
+    (s) => s.currentVersion === '0.1.6' && !s.pendingVersion &&
+      s.failedVersion === '0.1.7', 15000, 'rollback state');
+  check('C2 試し起動失敗で v0.1.6 にロールバックし画面が開いた',
+    stC.currentVersion === '0.1.6' && !stC.pendingVersion &&
+    stC.failedVersion === '0.1.7' &&
+    !fs.existsSync(path.join(udB, 'code', '0.1.7')),
     JSON.stringify(stC));
   await sleep(8000); // 更新チェック（5秒後）が走っても取り直さないこと
   const stC2 = readUpdateState(udB);
@@ -398,17 +405,17 @@ async function main() {
   const udD = path.join(WORK, 'ud-d');
   seedState(udD);
   h = await launch(udD);
-  await h.page.waitFor("document.getElementById('version').textContent === 'v0.1.4'", 15000, 'v0.1.3 boot D');
+  await h.page.waitFor("document.getElementById('version').textContent === 'v0.1.5'", 15000, 'v0.1.3 boot D');
   await sleep(9000); // チェック+ダウンロード試行が終わるまで
   const stD = readUpdateState(udD);
   const logD = fs.readFileSync(path.join(udD, 'update.log'), 'utf8');
   check('D1 sha256 不一致は拒否され pending が立たない',
     (!stD || !stD.pendingVersion) &&
-    !fs.existsSync(path.join(udD, 'code', '0.1.5')) &&
+    !fs.existsSync(path.join(udD, 'code', '0.1.6')) &&
     logD.includes('sha256 が合わない'),
     'state=' + JSON.stringify(stD));
   const verD = await h.page.eval("document.getElementById('version').textContent");
-  check('D2 拒否後もアプリは v0.1.4 で動き続ける', verD === 'v0.1.4', 'version=' + verD);
+  check('D2 拒否後もアプリは v0.1.5 で動き続ける', verD === 'v0.1.5', 'version=' + verD);
   await stop(h);
 
   server.close();

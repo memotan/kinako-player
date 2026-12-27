@@ -380,7 +380,7 @@ function prevTrack() {
 function updateNowPlaying() {
   const t = currentTrack();
   $('npTitle').textContent = t ? t.title : '曲を選んでね';
-  $('npArtist').textContent = t ? t.artist + ' ・ ' + albumDisplay(t) : '';
+  $('npArtist').textContent = t ? (miniMode ? t.artist : t.artist + ' ・ ' + albumDisplay(t)) : '';
   renderNpStars();
   $('timeTotal').textContent = fmtTime(t && t.duration ? t.duration : audio.duration);
   if ('mediaSession' in navigator && t) {
@@ -637,6 +637,7 @@ async function setMiniModeUI(enabled) {
   miniMode = !!result.mini;
   if (result.miniPos) miniPos = result.miniPos;
   document.body.classList.toggle('mini', miniMode);
+  updateNowPlaying();
   saveSoon();
 }
 
