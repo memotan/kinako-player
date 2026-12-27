@@ -234,7 +234,7 @@ body.mini footer {
 body.mini #npInfo { padding: 0 72px 0 2px; min-width: 0; }
 body.mini #npTitle { font-size: 15px; line-height: 1.35; }
 body.mini #npArtist { font-size: 12px; line-height: 1.4; margin-top: 3px; }
-body.mini #npControls { gap: 10px; margin-top: 4px; }
+body.mini #npControls { gap: 8px; margin-top: 4px; }
 body.mini .iconBtn { width: 38px; height: 38px; }
 body.mini .iconBtn.big { width: 48px; height: 48px; }
 body.mini #seekRow { margin-top: 4px; }

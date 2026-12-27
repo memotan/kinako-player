@@ -61,6 +61,8 @@ const ICONS = {
   prev: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M18 5.5v13l-9-6.5z"/><rect x="4.9" y="5" width="2.6" height="14" rx="1"/></svg>',
   shuffle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h4c6 0 8 10 14 10"/><path d="M3 17h4c2.4 0 4.1-1.6 5.7-3.6"/><path d="M14.5 7.6C16 6 17.7 7 21 7"/><path d="M17.5 3.5 21 7l-3.5 3.5"/><path d="M17.5 13.5 21 17l-3.5 3.5"/></svg>',
   repeat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3.5 20.5 7 17 10.5"/><path d="M20.5 7H8a4.5 4.5 0 0 0-4.5 4.5v1"/><path d="M7 20.5 3.5 17 7 13.5"/><path d="M3.5 17H16a4.5 4.5 0 0 0 4.5-4.5v-1"/></svg>',
+  back5: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3.5 3.5v4h4"/><text x="12.5" y="15.5" font-size="8" fill="currentColor" stroke="none" text-anchor="middle" font-weight="700">5</text></svg>',
+  fwd5: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 3.5v4h-4"/><text x="11.5" y="15.5" font-size="8" fill="currentColor" stroke="none" text-anchor="middle" font-weight="700">5</text></svg>',
   repeatOne: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3.5 20.5 7 17 10.5"/><path d="M20.5 7H8a4.5 4.5 0 0 0-4.5 4.5v1"/><path d="M7 20.5 3.5 17 7 13.5"/><path d="M3.5 17H16a4.5 4.5 0 0 0 4.5-4.5v-1"/><text x="12" y="15.5" font-size="8" fill="currentColor" stroke="none" text-anchor="middle" font-weight="700">1</text></svg>',
 };
 
@@ -368,6 +370,17 @@ function nextTrack(auto) {
     }
   }
   playQueueAt(idx);
+}
+// 5秒送り・戻し（v0.1.7）。再生中でも一時停止中でも効く。
+function seekBy(delta) {
+  if (!currentPath || !audio.src) return;
+  let t = audio.currentTime + delta;
+  if (t < 0) t = 0;
+  if (audio.duration && isFinite(audio.duration) && t > audio.duration) t = audio.duration;
+  audio.currentTime = t;
+  $('timeNow').textContent = fmtTime(t);
+  if (audio.duration) $('seek').value = Math.round(t / audio.duration * 1000);
+  saveSoon();
 }
 function prevTrack() {
   if (!queue.length) return;
@@ -705,6 +718,8 @@ function bindEvents() {
   $('playBtn').onclick = (e) => { togglePlay(); e.currentTarget.blur(); };
   $('nextBtn').onclick = (e) => { nextTrack(false); e.currentTarget.blur(); };
   $('prevBtn').onclick = (e) => { prevTrack(); e.currentTarget.blur(); };
+  $('back5Btn').onclick = (e) => { seekBy(-5); e.currentTarget.blur(); };
+  $('fwd5Btn').onclick = (e) => { seekBy(5); e.currentTarget.blur(); };
   $('shuffleBtn').onclick = (e) => { shuffle = !shuffle; updateModeButtons(); saveSoon(); e.currentTarget.blur(); };
   $('repeatBtn').onclick = (e) => { repeat = (repeat + 1) % 3; updateModeButtons(); saveSoon(); e.currentTarget.blur(); };
   $('npStars').addEventListener('click', (e) => {
@@ -757,6 +772,8 @@ function bindEvents() {
       navigator.mediaSession.setActionHandler('pause', () => audio.pause());
       navigator.mediaSession.setActionHandler('nexttrack', () => nextTrack(false));
       navigator.mediaSession.setActionHandler('previoustrack', () => prevTrack());
+      navigator.mediaSession.setActionHandler('seekbackward', () => seekBy(-5));
+      navigator.mediaSession.setActionHandler('seekforward', () => seekBy(5));
     } catch (e) { /* 未対応なら無視 */ }
   }
 
@@ -766,6 +783,8 @@ function bindEvents() {
     if (e.key === 'Escape') { hideMenu(); return; }
     if (typing) return;
     if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); seekBy(-5); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); seekBy(5); }
     else if (miniMode) { /* ミニ中は一覧操作をしない */ }
     else if (e.key === 'Enter' && selected >= 0) playFromRow(selected);
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -796,6 +815,8 @@ async function init() {
   makeStars();
   $('shuffleBtn').innerHTML = ICONS.shuffle;
   $('prevBtn').innerHTML = ICONS.prev;
+  $('back5Btn').innerHTML = ICONS.back5;
+  $('fwd5Btn').innerHTML = ICONS.fwd5;
   $('nextBtn').innerHTML = ICONS.next;
   $('repeatBtn').innerHTML = ICONS.repeat;
   updatePlayIcon();
