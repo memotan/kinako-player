@@ -9,4 +9,6 @@ contextBridge.exposeInMainWorld('kinako', {
   saveState: (state) => ipcRenderer.invoke('save-state', state),
   setMiniMode: (enabled, savedPos) => ipcRenderer.invoke('set-mini-mode', enabled, savedPos),
   onMiniMoved: (cb) => ipcRenderer.on('mini-moved', (_e, p) => cb(p)),
+  onGlobalHotkey: (cb) => ipcRenderer.on('global-hotkey', (_e, a) => cb(a)),
+  getHotkeyStatus: () => ipcRenderer.invoke('get-hotkey-status'),
 });

@@ -84,7 +84,7 @@ async function readTrack(mm, filePath) {
 }
 
 function start(deps) {
-  const { app, BrowserWindow, dialog, ipcMain } = deps.electron;
+  const { app, BrowserWindow, dialog, ipcMain, globalShortcut } = deps.electron;
   const codeDir = deps.codeDir;
   let mainWindow = null;
 
@@ -132,6 +132,36 @@ function start(deps) {
   }
 
   createWindow();
+
+  // ---- 全体ショートカット（v0.1.8）----
+  // MuseScore など他のアプリが前面でも 5秒送り・戻しができる。
+  // 本人が MuseScore のショートカット一覧を確認して選んだ F4 / F5 だけを登録する。
+  const HOTKEYS = [
+    ['F4', 'back5'],
+    ['F5', 'fwd5'],
+  ];
+  const hotkeyFailed = [];
+  if (globalShortcut) {
+    for (const [accel, action] of HOTKEYS) {
+      let ok = false;
+      try {
+        ok = globalShortcut.register(accel, () => {
+          if (mainWindow && !mainWindow.isDestroyed() &&
+              !mainWindow.webContents.isDestroyed()) {
+            mainWindow.webContents.send('global-hotkey', action);
+          }
+        });
+      } catch (e) { ok = false; }
+      if (!ok) hotkeyFailed.push(accel);
+    }
+  } else {
+    hotkeyFailed.push(...HOTKEYS.map(([a]) => a));
+  }
+  ipcMain.handle('get-hotkey-status', async () => ({ failed: hotkeyFailed }));
+  app.on('will-quit', () => {
+    try { if (globalShortcut) globalShortcut.unregisterAll(); } catch (e) { /* 無視 */ }
+  });
+
   app.on('window-all-closed', () => app.quit());
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

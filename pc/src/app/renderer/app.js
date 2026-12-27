@@ -800,6 +800,20 @@ function bindEvents() {
     }
   });
 
+  // 全体ショートカット（F4/F5）。他のアプリが前面でも届く。
+  if (window.kinako.onGlobalHotkey) {
+    window.kinako.onGlobalHotkey((action) => {
+      if (action === 'back5') seekBy(-5);
+      else if (action === 'fwd5') seekBy(5);
+    });
+  }
+  if (window.kinako.getHotkeyStatus) {
+    window.kinako.getHotkeyStatus().then((s) => {
+      if (s && s.failed && s.failed.length) {
+        setStatus('全体ショートカットの一部が登録できませんでした（他のアプリが使用中かもしれません）');
+      }
+    }).catch(() => { /* 表示だけなので無視 */ });
+  }
   window.kinako.onScanProgress((p) => {
     setStatus('曲を取り込んでる… ' + p.done + ' / ' + p.total + '曲');
   });
