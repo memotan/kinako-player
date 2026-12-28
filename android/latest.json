@@ -1,7 +1,7 @@
 {
-  "versionCode": 13,
-  "versionName": "0.3.10",
-  "apk_b64": "android/kinako-player-v0.3.10.apk.b64",
-  "sha256": "27f95b34e02dfe9c7c62ee6b0384daa39e5e307d1c6c9f7430bff3b3fed2a07f",
-  "notes": "再生バーとボタンを画面の下の方へ下げました。レートの★は薄く小さく、シャッフルとリピートは枠なしに。星の粒も小さくしました"
+  "versionCode": 14,
+  "versionName": "0.3.11",
+  "apk_b64": "android/kinako-player-v0.3.11.apk.b64",
+  "sha256": "9d3b32a7663d295c2d5b2d34e9a58dce719a9e3d4ddfa1374be22e5e29a9bbbf",
+  "notes": "検索結果をそのまま「順番に再生」「シャッフル再生」できるようにしました。設定画面を作って、再読み込みと診断はそちらへ移動しました（右上の歯車から）"
 }
