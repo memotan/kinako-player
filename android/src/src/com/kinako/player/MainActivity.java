@@ -45,7 +45,6 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
-import android.animation.ValueAnimator;
 import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
@@ -167,9 +166,11 @@ public class MainActivity extends Activity {
     private IconView searchShuffleButton;
     private boolean searchShuffleOn = false;
     private boolean searchShuffleTouched = false;
-    private boolean topAreaHidden = false;
-    private boolean topAreaAnimating = false;
-    private float scrollAccum = 0;
+    // 上部エリアの開閉判定。出す方に大きな移動量を要求する
+    // ヒステリシス付き（HeaderAutoHide 参照）。閾値は dp() 依存のため
+    // buildListScreen で初期化する。
+    private HeaderAutoHide headerAutoHide;
+    private boolean scrollBaselineValid = false;
     private int lastFirstVisible = 0;
     private int lastFirstTop = 0;
     /** ★4・★5を自動で集めるプレイリスト（playlists には入れない）。 */
@@ -1161,66 +1162,52 @@ public class MainActivity extends Activity {
     }
 
     // ---- スクロールで上部エリアを隠す ----
+    //
+    // 上部エリアは一覧の上に重ねたオーバーレイで、開閉は
+    // translationY のスライドだけ。一覧側のレイアウトは一切変えないので、
+    // スクロール位置が跳んだり行が重なったりしない（v0.3.12 では
+    // 高さアニメーションで一覧が毎フレーム再レイアウトされ、行の重なりと
+    // 開閉の繰り返しが起きた）。
 
     /** 上部エリア（タイトル〜検索〜タブ等）を表示に戻す。 */
     private void showTopArea() {
-        scrollAccum = 0;
-        if (topArea == null || !topAreaHidden) return;
-        topAreaHidden = false;
-        animateTopArea(true);
+        if (headerAutoHide != null) {
+            headerAutoHide.forceShow(SystemClock.uptimeMillis());
+        }
+        // 一覧の位置が飛ぶ操作（タブ切替・フォルダ開閉・検索入力）の
+        // 直後は、移動量の基準を取り直してから判定する。
+        scrollBaselineValid = false;
+        applyTopAreaHidden(false);
     }
 
-    private void hideTopArea() {
-        if (topArea == null || topAreaHidden) return;
-        if (searchBox != null && searchBox.hasFocus()) return;
-        topAreaHidden = true;
-        animateTopArea(false);
-    }
-
-    private void animateTopArea(boolean show) {
+    private void applyTopAreaHidden(boolean hide) {
         if (topArea == null) return;
         topArea.animate().cancel();
-        if (show) {
+        if (!hide) {
             topArea.setVisibility(View.VISIBLE);
-            LinearLayout.LayoutParams params =
-                    (LinearLayout.LayoutParams) topArea.getLayoutParams();
-            params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-            topArea.setLayoutParams(params);
-            topArea.setAlpha(0f);
-            topAreaAnimating = true;
-            topArea.animate().alpha(1f).setDuration(160)
-                    .withEndAction(() -> topAreaAnimating = false).start();
+            topArea.animate().translationY(0f).setDuration(180)
+                    .setInterpolator(new DecelerateInterpolator()).start();
             return;
         }
-        int startHeight = topArea.getHeight();
-        if (startHeight <= 0) {
+        int height = topArea.getHeight();
+        if (height <= 0) {
             topArea.setVisibility(View.GONE);
             return;
         }
-        topAreaAnimating = true;
-        ValueAnimator animator = ValueAnimator.ofInt(startHeight, 0);
-        animator.setDuration(180);
-        animator.addUpdateListener(a -> {
-            LinearLayout.LayoutParams params =
-                    (LinearLayout.LayoutParams) topArea.getLayoutParams();
-            params.height = (Integer) a.getAnimatedValue();
-            topArea.setLayoutParams(params);
-        });
-        animator.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(android.animation.Animator animation) {
-                topAreaAnimating = false;
-                if (topAreaHidden) topArea.setVisibility(View.GONE);
-                LinearLayout.LayoutParams params =
-                        (LinearLayout.LayoutParams) topArea.getLayoutParams();
-                params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                topArea.setLayoutParams(params);
-            }
-        });
-        animator.start();
+        topArea.animate().translationY(-height).setDuration(180)
+                .setInterpolator(new DecelerateInterpolator())
+                .withEndAction(() -> {
+                    // 途中で表示に戻されていたら消さない。
+                    if (headerAutoHide != null && headerAutoHide.isHidden()) {
+                        topArea.setVisibility(View.GONE);
+                    }
+                }).start();
     }
 
     private void installTopAreaAutoHide() {
+        // 隠す: 下方向 96dp / 出す: 上方向 260dp。出す方をずっと大きくし、
+        // 一度隠れたら少し戻しただけでは再表示しない。
+        headerAutoHide = new HeaderAutoHide(dp(96), dp(260), 350);
         listView.setOnScrollListener(new AbsListView.OnScrollListener() {
             @Override
             public void onScrollStateChanged(AbsListView view, int state) {}
@@ -1229,33 +1216,37 @@ public class MainActivity extends Activity {
             public void onScroll(AbsListView view, int firstVisible,
                                  int visibleCount, int totalCount) {
                 View first = view.getChildAt(0);
-                int firstTop = first != null ? first.getTop() : 0;
+                if (first == null) return;
+                int firstTop = first.getTop();
+                int paddingTop = view.getPaddingTop();
                 boolean atTop = firstVisible == 0
-                        && firstTop >= -view.getPaddingTop();
-                float delta;
-                if (firstVisible != lastFirstVisible) {
-                    delta = (firstVisible - lastFirstVisible) * dp(72);
-                } else {
-                    delta = lastFirstTop - firstTop;
-                }
-                lastFirstVisible = firstVisible;
-                lastFirstTop = firstTop;
-                if (topAreaAnimating) return;
-                if (atTop) {
-                    showTopArea();
+                        && firstTop >= paddingTop - dp(2);
+                if (!scrollBaselineValid) {
+                    lastFirstVisible = firstVisible;
+                    lastFirstTop = firstTop;
+                    scrollBaselineValid = true;
                     return;
                 }
-                if ((delta > 0 && scrollAccum < 0)
-                        || (delta < 0 && scrollAccum > 0)) {
-                    scrollAccum = 0;
-                }
-                scrollAccum += delta;
-                if (scrollAccum > dp(40)) {
-                    scrollAccum = 0;
-                    hideTopArea();
-                } else if (scrollAccum < -dp(40)) {
-                    scrollAccum = 0;
-                    showTopArea();
+                // 行の高さ＋区切りを1行分の移動量として、実際の
+                // スクロール量を近似する（v0.3.12 は行が変わるだけで
+                // ±72dp と数え、閾値 40dp を一瞬で超えて反転していた）。
+                int rowPitch = first.getHeight() + listView.getDividerHeight();
+                if (rowPitch <= 0) rowPitch = dp(78);
+                float delta = (firstVisible - lastFirstVisible) * rowPitch
+                        + (lastFirstTop - firstTop);
+                lastFirstVisible = firstVisible;
+                lastFirstTop = firstTop;
+                float scrollOffset = firstVisible * rowPitch
+                        + (paddingTop - firstTop);
+                boolean suppressHide = searchBox != null
+                        && searchBox.hasFocus();
+                HeaderAutoHide.Action action = headerAutoHide.onScroll(
+                        delta, atTop, scrollOffset > dp(120), suppressHide,
+                        SystemClock.uptimeMillis());
+                if (action == HeaderAutoHide.Action.HIDE) {
+                    applyTopAreaHidden(true);
+                } else if (action == HeaderAutoHide.Action.SHOW) {
+                    applyTopAreaHidden(false);
                 }
             }
         });
@@ -1979,10 +1970,15 @@ public class MainActivity extends Activity {
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
 
-        // 上部エリア一式。スクロールすると隠れて一覧が広がる。
+        // 上部エリア一式。一覧の上に重ねるオーバーレイで、スクロール
+        // すると上へスライドして隠れ、一覧が広く見える。一覧側の
+        // レイアウトは変えない（開閉で位置が跳ばないため）。
+        FrameLayout body = new FrameLayout(this);
+        screen.addView(body, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         topArea = new LinearLayout(this);
         topArea.setOrientation(LinearLayout.VERTICAL);
-        screen.addView(topArea);
+        topArea.setBackground(nightSkyBackground());
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
@@ -2200,8 +2196,28 @@ public class MainActivity extends Activity {
         listHolder.addView(emptyText, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        screen.addView(listHolder, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        body.addView(listHolder, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        body.addView(topArea, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START));
+        // 一覧の上端に上部エリアの高さ分の余白を置き、最上部では
+        // 先頭行が上部エリアの下から始まるようにする。clipToPadding は
+        // false なので、スクロールした行は余白の領域（上部エリアの
+        // 下）まで入り、隠れた後は画面上端まで見える。
+        topArea.addOnLayoutChangeListener(
+                (v, left, top, right, bottom,
+                 oldLeft, oldTop, oldRight, oldBottom) -> {
+                    int height = bottom - top;
+                    if (height > 0 && v.getVisibility() == View.VISIBLE
+                            && listView.getPaddingTop() != height + dp(4)) {
+                        listView.setPadding(dp(12), height + dp(4),
+                                dp(12), dp(12));
+                        emptyText.setPadding(0, height, 0, 0);
+                    }
+                });
 
         miniBar = buildMiniBar();
         screen.addView(miniBar);
