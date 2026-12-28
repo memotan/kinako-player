@@ -157,6 +157,8 @@ public class MainActivity extends Activity {
     private FrameLayout rootView;
     private EditText searchBox;
     private LinearLayout listScreen;
+    private LinearLayout settingsScreen;
+    private LinearLayout searchPlayRow;
     private LinearLayout nowPlayingScreen;
     private SheetLayout sheetLayout;
     private TextView subtitleText;
@@ -325,7 +327,10 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (nowPlayingScreen.getVisibility() == View.VISIBLE) {
+        if (settingsScreen != null
+                && settingsScreen.getVisibility() == View.VISIBLE) {
+            closeSettings();
+        } else if (nowPlayingScreen.getVisibility() == View.VISIBLE) {
             hideSheetAnimated();
         } else if (openPlaylist != null) {
             closePlaylist();
@@ -1086,6 +1091,101 @@ public class MainActivity extends Activity {
             newPlaylistButton.setVisibility(showingPlaylists()
                     ? View.VISIBLE : View.GONE);
         }
+        if (searchPlayRow != null) {
+            boolean searching = !filterText.trim().isEmpty()
+                    && !showingGroups() && !showingPlaylists()
+                    && !visibleSongs.isEmpty();
+            searchPlayRow.setVisibility(searching ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    /** 検索結果をそのまま再生キューにする。順番=先頭から表示順、
+     *  シャッフル=シャッフルONでランダムな曲から開始。 */
+    private void playSearchResults(boolean shuffle) {
+        if (service == null) return;
+        SearchQueue.Plan plan = SearchQueue.plan(
+                visibleSongs, shuffle, new java.util.Random());
+        if (plan == null) return;
+        hideKeyboardAndClearSearchFocus();
+        service.setShuffle(plan.shuffle);
+        service.playQueue(plan.queue, plan.startIndex);
+        updatePlayerUi();
+    }
+
+    // ---- 設定画面 ----
+
+    private LinearLayout buildSettingsScreen() {
+        LinearLayout screen = new LinearLayout(this);
+        screen.setOrientation(LinearLayout.VERTICAL);
+        screen.setBackground(nightSkyBackground());
+        screen.setClickable(true);
+        screen.setPadding(dp(20), dp(24), dp(20), dp(20));
+
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        Button backButton = makePillButton("‹ 戻る");
+        backButton.setOnClickListener(v -> closeSettings());
+        topRow.addView(backButton);
+        TextView title = makeText("設定", 24, COLOR_CREAM, true, true);
+        title.setPadding(dp(14), 0, 0, 0);
+        topRow.addView(title);
+        screen.addView(topRow);
+
+        Button refreshButton = makePillButton("再読み込み");
+        refreshButton.setTextSize(16);
+        refreshButton.setPadding(dp(16), dp(14), dp(16), dp(14));
+        refreshButton.setOnClickListener(v -> {
+            closeSettings();
+            loadSongs();
+        });
+        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        refreshParams.topMargin = dp(28);
+        refreshButton.setLayoutParams(refreshParams);
+        screen.addView(refreshButton);
+        TextView refreshNote = makeText("曲の一覧を読み直します", 13,
+                COLOR_MUTED, false, false);
+        refreshNote.setPadding(dp(8), dp(6), dp(8), 0);
+        screen.addView(refreshNote);
+
+        Button diagnosticsButton = makePillButton("診断");
+        diagnosticsButton.setTextSize(16);
+        diagnosticsButton.setPadding(dp(16), dp(14), dp(16), dp(14));
+        diagnosticsButton.setOnClickListener(v -> {
+            closeSettings();
+            runDiagnostics();
+        });
+        LinearLayout.LayoutParams diagParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        diagParams.topMargin = dp(20);
+        diagnosticsButton.setLayoutParams(diagParams);
+        screen.addView(diagnosticsButton);
+        TextView diagNote = makeText("重複やタグの問題を調べます", 13,
+                COLOR_MUTED, false, false);
+        diagNote.setPadding(dp(8), dp(6), dp(8), 0);
+        screen.addView(diagNote);
+
+        TextView versionText = makeText("きなこプレイヤー v" + appVersionName(),
+                13, COLOR_MUTED, false, false);
+        LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        versionParams.topMargin = dp(36);
+        versionText.setLayoutParams(versionParams);
+        screen.addView(versionText);
+        return screen;
+    }
+
+    private void openSettings() {
+        hideKeyboardAndClearSearchFocus();
+        if (settingsScreen != null) settingsScreen.setVisibility(View.VISIBLE);
+    }
+
+    private void closeSettings() {
+        if (settingsScreen != null) settingsScreen.setVisibility(View.GONE);
     }
 
     // ---- ratings & playlists: storage ----
@@ -1675,6 +1775,12 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
 
+        settingsScreen = buildSettingsScreen();
+        settingsScreen.setVisibility(View.GONE);
+        rootView.addView(settingsScreen, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
         nowPlayingScreen = buildNowPlayingScreen();
         // Park the sheet INVISIBLE below the screen. It is a single vertical
         // LinearLayout whose children all have explicit heights (see
@@ -1717,7 +1823,17 @@ public class MainActivity extends Activity {
         TextView title = makeText("きなこプレイヤー", 28, COLOR_CREAM, true, true);
         subtitleText = makeText("曲一覧", 14, COLOR_MUTED, false, false);
         subtitleText.setPadding(0, dp(4), 0, 0);
-        header.addView(title);
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button settingsButton = makePillButton("⚙");
+        settingsButton.setTextSize(18);
+        settingsButton.setContentDescription("設定");
+        settingsButton.setOnClickListener(v -> openSettings());
+        titleRow.addView(settingsButton);
+        header.addView(titleRow);
         // Subtitle row: song count on the left, running version on the right,
         // so it is obvious at a glance which build is installed.
         LinearLayout subtitleRow = new LinearLayout(this);
@@ -1754,6 +1870,25 @@ public class MainActivity extends Activity {
             }
         });
         screen.addView(search);
+
+        // 検索中だけ出す再生ボタン。検索結果をそのままキューにする。
+        searchPlayRow = new LinearLayout(this);
+        searchPlayRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchPlayRow.setPadding(dp(16), dp(2), dp(16), dp(6));
+        searchPlayRow.setVisibility(View.GONE);
+        Button playInOrderButton = makePillButton("▶ 順番に再生");
+        playInOrderButton.setOnClickListener(v -> playSearchResults(false));
+        searchPlayRow.addView(playInOrderButton,
+                new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button playShuffledButton = makePillButton("シャッフル再生");
+        playShuffledButton.setOnClickListener(v -> playSearchResults(true));
+        LinearLayout.LayoutParams shuffledParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        shuffledParams.leftMargin = dp(8);
+        playShuffledButton.setLayoutParams(shuffledParams);
+        searchPlayRow.addView(playShuffledButton);
+        screen.addView(searchPlayRow);
 
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1823,20 +1958,6 @@ public class MainActivity extends Activity {
         newPlaylistButton.setVisibility(View.GONE);
         newPlaylistButton.setOnClickListener(v -> showCreatePlaylistDialog(null));
         buttonRow.addView(newPlaylistButton);
-        Button refreshButton = makePillButton("再読み込み");
-        refreshButton.setOnClickListener(v -> loadSongs());
-        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        refreshParams.leftMargin = dp(10);
-        refreshButton.setLayoutParams(refreshParams);
-        buttonRow.addView(refreshButton);
-        Button diagnosticsButton = makePillButton("診断");
-        diagnosticsButton.setOnClickListener(v -> runDiagnostics());
-        LinearLayout.LayoutParams diagParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        diagParams.leftMargin = dp(10);
-        diagnosticsButton.setLayoutParams(diagParams);
-        buttonRow.addView(diagnosticsButton);
         screen.addView(buttonRow);
 
         FrameLayout listHolder = new FrameLayout(this);
