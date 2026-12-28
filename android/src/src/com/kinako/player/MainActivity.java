@@ -45,6 +45,8 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
+import android.animation.ValueAnimator;
+import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -135,6 +137,8 @@ public class MainActivity extends Activity {
     private static class Playlist {
         long id;
         String name;
+        /** 自動プレイリスト（レート4以上）。保存されず、編集もできない。 */
+        boolean auto;
         final List<PlEntry> entries = new ArrayList<>();
     }
 
@@ -158,7 +162,18 @@ public class MainActivity extends Activity {
     private EditText searchBox;
     private LinearLayout listScreen;
     private LinearLayout settingsScreen;
+    private LinearLayout topArea;
     private LinearLayout searchPlayRow;
+    private IconView searchShuffleButton;
+    private boolean searchShuffleOn = false;
+    private boolean searchShuffleTouched = false;
+    private boolean topAreaHidden = false;
+    private boolean topAreaAnimating = false;
+    private float scrollAccum = 0;
+    private int lastFirstVisible = 0;
+    private int lastFirstTop = 0;
+    /** ★4・★5を自動で集めるプレイリスト（playlists には入れない）。 */
+    private final Playlist autoPlaylist = makeAutoPlaylist();
     private LinearLayout nowPlayingScreen;
     private SheetLayout sheetLayout;
     private TextView subtitleText;
@@ -350,14 +365,24 @@ public class MainActivity extends Activity {
         return browseMode == MODE_PLAYLISTS && openPlaylist == null;
     }
 
+    private static Playlist makeAutoPlaylist() {
+        Playlist playlist = new Playlist();
+        playlist.id = -1001;
+        playlist.name = "レート4以上";
+        playlist.auto = true;
+        return playlist;
+    }
+
     private void closeGroup() {
         openGroup = null;
+        showTopArea();
         applyFilterAndSort();
         listView.setSelection(0);
     }
 
     private void closePlaylist() {
         openPlaylist = null;
+        showTopArea();
         applyFilterAndSort();
         listView.setSelection(0);
     }
@@ -932,7 +957,8 @@ public class MainActivity extends Activity {
 
         if (openPlaylist != null) {
             List<Song> resolved = resolvePlaylist(openPlaylist);
-            missingInPlaylist = openPlaylist.entries.size() - resolved.size();
+            missingInPlaylist = openPlaylist.auto ? 0
+                    : openPlaylist.entries.size() - resolved.size();
             for (Song song : resolved) {
                 if (matches(song, query)) visibleSongs.add(song);
             }
@@ -973,11 +999,16 @@ public class MainActivity extends Activity {
             subtitleText.setText("曲一覧 ・ " + visibleSongs.size() + "曲");
         } else if (browseMode == MODE_PLAYLISTS) {
             playlistCountCache.clear();
+            playlistCountCache.put(autoPlaylist.id,
+                    resolvePlaylist(autoPlaylist).size());
             for (Playlist playlist : playlists) {
                 playlistCountCache.put(playlist.id,
                         resolvePlaylist(playlist).size());
             }
-            for (Playlist playlist : playlists) {
+            List<Playlist> allPlaylists = new ArrayList<>();
+            allPlaylists.add(autoPlaylist);
+            allPlaylists.addAll(playlists);
+            for (Playlist playlist : allPlaylists) {
                 if (query.isEmpty()
                         || (playlist.name != null && playlist.name
                                 .toLowerCase(Locale.ROOT).contains(query))) {
@@ -1032,6 +1063,9 @@ public class MainActivity extends Activity {
             } else if (showingPlaylists()) {
                 emptyText.setText("プレイリストはまだありません\n"
                         + "「＋ 新しいプレイリスト」から作れます");
+            } else if (openPlaylist != null && openPlaylist.auto) {
+                emptyText.setText("レート4以上の曲はまだありません\n"
+                        + "曲に★4か★5を付けるとここに集まります");
             } else if (openPlaylist != null) {
                 emptyText.setText(openPlaylist.entries.isEmpty()
                         ? "曲はまだありません\n曲を長押しすると追加できます"
@@ -1064,7 +1098,8 @@ public class MainActivity extends Activity {
             if (openPlaylist != null) {
                 groupBackButton.setText("‹ プレイリスト");
                 groupHeaderTitle.setText(openPlaylist.name);
-                groupMenuButton.setVisibility(View.VISIBLE);
+                groupMenuButton.setVisibility(openPlaylist.auto
+                        ? View.GONE : View.VISIBLE);
             } else if (openGroup != null) {
                 groupBackButton.setText(browseMode == MODE_ARTISTS
                         ? "‹ アーティスト" : "‹ アルバム");
@@ -1096,20 +1131,134 @@ public class MainActivity extends Activity {
                     && !showingGroups() && !showingPlaylists()
                     && !visibleSongs.isEmpty();
             searchPlayRow.setVisibility(searching ? View.VISIBLE : View.GONE);
+            if (searching && !searchShuffleTouched && service != null) {
+                searchShuffleOn = service.isShuffle();
+            }
+            styleSearchShuffle();
         }
     }
 
-    /** 検索結果をそのまま再生キューにする。順番=先頭から表示順、
-     *  シャッフル=シャッフルONでランダムな曲から開始。 */
-    private void playSearchResults(boolean shuffle) {
+    /** 検索結果をそのまま再生キューにする。シャッフルがオフなら
+     *  先頭から表示順、オンならランダムな曲から開始して以降シャッフル。 */
+    private void playSearchResults() {
         if (service == null) return;
         SearchQueue.Plan plan = SearchQueue.plan(
-                visibleSongs, shuffle, new java.util.Random());
+                visibleSongs, searchShuffleOn, new java.util.Random());
         if (plan == null) return;
         hideKeyboardAndClearSearchFocus();
         service.setShuffle(plan.shuffle);
         service.playQueue(plan.queue, plan.startIndex);
         updatePlayerUi();
+    }
+
+    private void styleSearchShuffle() {
+        if (searchShuffleButton == null) return;
+        searchShuffleButton.setIconColor(
+                searchShuffleOn ? COLOR_GOLD : COLOR_DARK_MUTED,
+                searchShuffleOn);
+        searchShuffleButton.setContentDescription(
+                searchShuffleOn ? "シャッフル オン" : "シャッフル オフ");
+    }
+
+    // ---- スクロールで上部エリアを隠す ----
+
+    /** 上部エリア（タイトル〜検索〜タブ等）を表示に戻す。 */
+    private void showTopArea() {
+        scrollAccum = 0;
+        if (topArea == null || !topAreaHidden) return;
+        topAreaHidden = false;
+        animateTopArea(true);
+    }
+
+    private void hideTopArea() {
+        if (topArea == null || topAreaHidden) return;
+        if (searchBox != null && searchBox.hasFocus()) return;
+        topAreaHidden = true;
+        animateTopArea(false);
+    }
+
+    private void animateTopArea(boolean show) {
+        if (topArea == null) return;
+        topArea.animate().cancel();
+        if (show) {
+            topArea.setVisibility(View.VISIBLE);
+            LinearLayout.LayoutParams params =
+                    (LinearLayout.LayoutParams) topArea.getLayoutParams();
+            params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            topArea.setLayoutParams(params);
+            topArea.setAlpha(0f);
+            topAreaAnimating = true;
+            topArea.animate().alpha(1f).setDuration(160)
+                    .withEndAction(() -> topAreaAnimating = false).start();
+            return;
+        }
+        int startHeight = topArea.getHeight();
+        if (startHeight <= 0) {
+            topArea.setVisibility(View.GONE);
+            return;
+        }
+        topAreaAnimating = true;
+        ValueAnimator animator = ValueAnimator.ofInt(startHeight, 0);
+        animator.setDuration(180);
+        animator.addUpdateListener(a -> {
+            LinearLayout.LayoutParams params =
+                    (LinearLayout.LayoutParams) topArea.getLayoutParams();
+            params.height = (Integer) a.getAnimatedValue();
+            topArea.setLayoutParams(params);
+        });
+        animator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                topAreaAnimating = false;
+                if (topAreaHidden) topArea.setVisibility(View.GONE);
+                LinearLayout.LayoutParams params =
+                        (LinearLayout.LayoutParams) topArea.getLayoutParams();
+                params.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                topArea.setLayoutParams(params);
+            }
+        });
+        animator.start();
+    }
+
+    private void installTopAreaAutoHide() {
+        listView.setOnScrollListener(new AbsListView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(AbsListView view, int state) {}
+
+            @Override
+            public void onScroll(AbsListView view, int firstVisible,
+                                 int visibleCount, int totalCount) {
+                View first = view.getChildAt(0);
+                int firstTop = first != null ? first.getTop() : 0;
+                boolean atTop = firstVisible == 0
+                        && firstTop >= -view.getPaddingTop();
+                float delta;
+                if (firstVisible != lastFirstVisible) {
+                    delta = (firstVisible - lastFirstVisible) * dp(72);
+                } else {
+                    delta = lastFirstTop - firstTop;
+                }
+                lastFirstVisible = firstVisible;
+                lastFirstTop = firstTop;
+                if (topAreaAnimating) return;
+                if (atTop) {
+                    showTopArea();
+                    return;
+                }
+                if ((delta > 0 && scrollAccum < 0)
+                        || (delta < 0 && scrollAccum > 0)) {
+                    scrollAccum = 0;
+                }
+                scrollAccum += delta;
+                if (scrollAccum > dp(40)) {
+                    scrollAccum = 0;
+                    hideTopArea();
+                } else if (scrollAccum < -dp(40)) {
+                    scrollAccum = 0;
+                    showTopArea();
+                }
+            }
+        });
     }
 
     // ---- 設定画面 ----
@@ -1214,7 +1363,12 @@ public class MainActivity extends Activity {
         saveLibrary();
         lastShownRating = -1;
         updatePlayerUi();
-        adapter.notifyDataSetChanged();
+        if ((openPlaylist != null && openPlaylist.auto)
+                || showingPlaylists()) {
+            applyFilterAndSort();
+        } else {
+            adapter.notifyDataSetChanged();
+        }
     }
 
     private void loadLibrary() {
@@ -1302,7 +1456,11 @@ public class MainActivity extends Activity {
      *  Entries whose track no longer exists are skipped (but kept stored). */
     private List<Song> resolvePlaylist(Playlist playlist) {
         List<Song> empty = new ArrayList<>();
-        if (playlist == null || playlist.entries == null) return empty;
+        if (playlist == null) return empty;
+        if (playlist.auto) {
+            return RatingPlaylist.collect(allSongs, this::ratingOf);
+        }
+        if (playlist.entries == null) return empty;
         Map<String, Song> byKey = new HashMap<>();
         Map<Long, Song> byId = new HashMap<>();
         Map<String, Song> byMeta = new HashMap<>();
@@ -1430,6 +1588,10 @@ public class MainActivity extends Activity {
 
     private void showPlaylistMenu(final Playlist playlist) {
         if (playlist == null) return;
+        if (playlist.auto) {
+            toast("★4と★5の曲が自動で集まるプレイリストです");
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle(playlist.name)
                 .setItems(new String[]{"名前を変更", "削除"}, (dialog, which) -> {
@@ -1817,6 +1979,11 @@ public class MainActivity extends Activity {
         LinearLayout screen = new LinearLayout(this);
         screen.setOrientation(LinearLayout.VERTICAL);
 
+        // 上部エリア一式。スクロールすると隠れて一覧が広がる。
+        topArea = new LinearLayout(this);
+        topArea.setOrientation(LinearLayout.VERTICAL);
+        screen.addView(topArea);
+
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(20), dp(24), dp(20), dp(8));
@@ -1846,7 +2013,7 @@ public class MainActivity extends Activity {
         versionText.setPadding(dp(8), dp(4), 0, 0);
         subtitleRow.addView(versionText);
         header.addView(subtitleRow);
-        screen.addView(header);
+        topArea.addView(header);
 
         EditText search = new EditText(this);
         searchBox = search;
@@ -1864,31 +2031,44 @@ public class MainActivity extends Activity {
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) {
+            public void afterTextChanged(Editable s) {
                 filterText = s.toString();
+                showTopArea();
                 applyFilterAndSort();
             }
         });
-        screen.addView(search);
+        topArea.addView(search);
 
-        // 検索中だけ出す再生ボタン。検索結果をそのままキューにする。
+        // 検索中だけ出す再生ボタン（Spotify風に小さく右寄せ）。
+        // シャッフルをオンにして▶を押すとシャッフル再生になる。
         searchPlayRow = new LinearLayout(this);
         searchPlayRow.setOrientation(LinearLayout.HORIZONTAL);
-        searchPlayRow.setPadding(dp(16), dp(2), dp(16), dp(6));
+        searchPlayRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        searchPlayRow.setPadding(dp(16), dp(0), dp(16), dp(2));
         searchPlayRow.setVisibility(View.GONE);
-        Button playInOrderButton = makePillButton("▶ 順番に再生");
-        playInOrderButton.setOnClickListener(v -> playSearchResults(false));
-        searchPlayRow.addView(playInOrderButton,
-                new LinearLayout.LayoutParams(0,
-                        ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button playShuffledButton = makePillButton("シャッフル再生");
-        playShuffledButton.setOnClickListener(v -> playSearchResults(true));
-        LinearLayout.LayoutParams shuffledParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        shuffledParams.leftMargin = dp(8);
-        playShuffledButton.setLayoutParams(shuffledParams);
-        searchPlayRow.addView(playShuffledButton);
-        screen.addView(searchPlayRow);
+        searchShuffleButton = new IconView(this);
+        searchShuffleButton.setIcon(IconView.SHUFFLE, COLOR_DARK_MUTED,
+                false, false);
+        searchShuffleButton.setIconSizeDp(26);
+        searchShuffleButton.setOnClickListener(v -> {
+            searchShuffleOn = !searchShuffleOn;
+            searchShuffleTouched = true;
+            styleSearchShuffle();
+        });
+        searchPlayRow.addView(searchShuffleButton,
+                new LinearLayout.LayoutParams(dp(48), dp(48)));
+        IconView searchPlayButton = new IconView(this);
+        searchPlayButton.setIcon(IconView.PLAY, COLOR_DARK_TEXT, false, true);
+        searchPlayButton.setIconSizeDp(24);
+        searchPlayButton.setBackground(circleDrawable(COLOR_PINK));
+        searchPlayButton.setContentDescription("検索結果を再生");
+        searchPlayButton.setOnClickListener(v -> playSearchResults());
+        LinearLayout.LayoutParams searchPlayParams =
+                new LinearLayout.LayoutParams(dp(52), dp(52));
+        searchPlayParams.leftMargin = dp(6);
+        searchPlayRow.addView(searchPlayButton, searchPlayParams);
+        styleSearchShuffle();
+        topArea.addView(searchPlayRow);
 
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1901,6 +2081,7 @@ public class MainActivity extends Activity {
             tabButtons[i].setSingleLine(true);
             tabButtons[i].setPadding(dp(2), dp(8), dp(2), dp(8));
             tabButtons[i].setOnClickListener(v -> {
+                showTopArea();
                 browseMode = mode;
                 openGroup = null;
                 openPlaylist = null;
@@ -1913,7 +2094,7 @@ public class MainActivity extends Activity {
             tabButtons[i].setLayoutParams(tabParams);
             tabRow.addView(tabButtons[i]);
         }
-        screen.addView(tabRow);
+        topArea.addView(tabRow);
 
         groupHeader = new LinearLayout(this);
         groupHeader.setOrientation(LinearLayout.HORIZONTAL);
@@ -1939,7 +2120,7 @@ public class MainActivity extends Activity {
             else if (openGroup != null) showGroupMenu(openGroup);
         });
         groupHeader.addView(groupMenuButton);
-        screen.addView(groupHeader);
+        topArea.addView(groupHeader);
 
         LinearLayout buttonRow = new LinearLayout(this);
         buttonRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1958,7 +2139,7 @@ public class MainActivity extends Activity {
         newPlaylistButton.setVisibility(View.GONE);
         newPlaylistButton.setOnClickListener(v -> showCreatePlaylistDialog(null));
         buttonRow.addView(newPlaylistButton);
-        screen.addView(buttonRow);
+        topArea.addView(buttonRow);
 
         FrameLayout listHolder = new FrameLayout(this);
         listView = new ListView(this);
@@ -1968,15 +2149,18 @@ public class MainActivity extends Activity {
         listView.setClipToPadding(false);
         adapter = new SongAdapter();
         listView.setAdapter(adapter);
+        installTopAreaAutoHide();
         listView.setOnItemClickListener((parent, view, position, id) -> {
             if (showingPlaylists()) {
                 if (position >= 0 && position < visiblePlaylists.size()) {
+                    showTopArea();
                     openPlaylist = visiblePlaylists.get(position);
                     applyFilterAndSort();
                     listView.setSelection(0);
                 }
             } else if (showingGroups()) {
                 if (position >= 0 && position < visibleGroups.size()) {
+                    showTopArea();
                     openGroup = visibleGroups.get(position);
                     applyFilterAndSort();
                     listView.setSelection(0);
@@ -2872,6 +3056,7 @@ public class MainActivity extends Activity {
 
             Group group = visibleGroups.get(position);
             title.setText(group.name);
+            badge.setText("✦");
             badge.setTextColor(COLOR_PINK);
             if (browseMode == MODE_ARTISTS) {
                 sub.setText(group.songs.size() + "曲 ・ " + group.albumCount + "アルバム");
@@ -2901,11 +3086,12 @@ public class MainActivity extends Activity {
             Playlist playlist = visiblePlaylists.get(position);
             title.setText(playlist.name);
             int count = playlistResolvedCount(playlist);
-            int missing = playlist.entries.size() - count;
-            sub.setText(count + "曲"
+            int missing = playlist.auto ? 0 : playlist.entries.size() - count;
+            sub.setText((playlist.auto ? "自動 ・ " : "") + count + "曲"
                     + (missing > 0 ? "（見つからない曲 " + missing + "曲）" : ""));
             art.setVisibility(View.GONE);
             badge.setVisibility(View.VISIBLE);
+            badge.setText(playlist.auto ? "★" : "✦");
             badge.setTextColor(COLOR_GOLD);
             return row;
         }

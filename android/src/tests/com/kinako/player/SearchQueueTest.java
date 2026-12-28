@@ -69,6 +69,19 @@ public final class SearchQueueTest {
         check("single song shuffle starts at 0",
                 single != null && single.startIndex == 0 && single.shuffle);
 
+        // シャッフルONで▶: キュー中身は表示順のまま、開始だけランダム
+        SearchQueue.Plan shuffleOn =
+                SearchQueue.plan(visible, true, new Random(7));
+        check("shuffle-on queue keeps display order",
+                shuffleOn.queue.get(0).id == 1
+                        && shuffleOn.queue.get(3).id == 4
+                        && shuffleOn.shuffle);
+        // シャッフルをオフに戻して▶: 先頭から順番に
+        SearchQueue.Plan shuffleOff =
+                SearchQueue.plan(visible, false, new Random(7));
+        check("shuffle-off again starts at first",
+                shuffleOff.startIndex == 0 && !shuffleOff.shuffle);
+
         // 空・null は再生しない
         check("empty -> null",
                 SearchQueue.plan(new ArrayList<Song>(), false, null) == null
