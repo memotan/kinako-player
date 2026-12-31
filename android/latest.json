@@ -1,7 +1,7 @@
 {
-  "versionCode": 16,
-  "versionName": "0.3.13",
-  "apk_b64": "android/kinako-player-v0.3.13.apk.b64",
-  "sha256": "b2564430e63f6abeed9c816fa926da6340a199e99c9f75ec4d5039e0dac26c34",
-  "notes": "一覧スクロール時の上部エリアの隠れ方を直しました。行が重なったり、隠れる／出るを繰り返したりしなくなります。一度隠れたら、しっかり上へスクロールするか一番上に戻るまで出てきません"
+  "versionCode": 17,
+  "versionName": "0.3.14",
+  "apk_b64": "android/kinako-player-v0.3.14.apk.b64",
+  "sha256": "b883e87dc993eab7e0cf2ec090df4d35e7ca71dc6e1ef9c49cf37b8ea19035ba",
+  "notes": "イヤホンが外れたときなどにアプリが落ちて、開くたびにエラーが出る問題を直しました"
 }
