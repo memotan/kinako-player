@@ -535,11 +535,20 @@ public class MusicService extends Service {
 
         if (song != null) {
             Notification notification = buildNotification();
-            if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(NOTIFICATION_ID, notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            } else {
-                startForeground(NOTIFICATION_ID, notification);
+            try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    startForeground(NOTIFICATION_ID, notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                } else {
+                    startForeground(NOTIFICATION_ID, notification);
+                }
+            } catch (RuntimeException e) {
+                // Android 12+ forbids starting a foreground service from the
+                // background (e.g. AUDIO_BECOMING_NOISY pause). Keep the
+                // notification visible without crashing.
+                NotificationManager manager =
+                        (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (manager != null) manager.notify(NOTIFICATION_ID, notification);
             }
         }
         notifyListener();

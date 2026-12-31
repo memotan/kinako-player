@@ -293,7 +293,7 @@ public class MainActivity extends Activity {
                     .setView(scroll)
                     .setPositiveButton("閉じる", null)
                     .show();
-            prefs.edit().remove("last_trace").apply();
+            prefs.edit().remove("last_trace").commit();
         });
     }
 
